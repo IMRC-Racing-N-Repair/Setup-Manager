@@ -1,7 +1,7 @@
 // features/tracks/storage/trackStorage.js
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { normalizeLiveRcOrigin } from '../../../src/utils/liveRcUrl';
+import { imrcTrackUrl, normalizeLiveRcOrigin } from '../../../src/utils/liveRcUrl';
 
 export const TRACKS_STORAGE_KEY = '@tracks';
 
@@ -75,6 +75,7 @@ export function normalizeTrack(track = {}) {
     cityState: clean(track.cityState) || [city, state].filter(Boolean).join(', '),
     zipCode: clean(track.zipCode || track.zip || track.postalCode),
 
+    imrcLiveUrl: imrcTrackUrl(track.imrcLiveUrl),
     liveRcUrl: normalizeLiveRcOrigin(
       track.liveRcUrl ||
         track.livercUrl ||
@@ -114,9 +115,12 @@ export function validateTrack(track = {}) {
     errors.trackType = 'Track Type is required.';
   }
 
+  if (clean(track.imrcLiveUrl) && !imrcTrackUrl(track.imrcLiveUrl)) {
+    errors.imrcLiveUrl = "Use live.shopimrc.com followed by the track name.";
+  }
   const liveRcUrl = clean(track.liveRcUrl || track.livercUrl || track.liveRCUrl || track.liveRc || track.liverc);
   if (liveRcUrl && !normalizeLiveRcOrigin(liveRcUrl)) {
-    errors.liveRcUrl = 'Enter a LiveRC address ending in liverc.com.';
+    errors.liveRcUrl = 'Enter a LiveRC track address or live.shopimrc.com/track-name.';
   }
 
   return {

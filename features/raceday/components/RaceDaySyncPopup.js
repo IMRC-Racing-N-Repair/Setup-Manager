@@ -73,17 +73,18 @@ export default function RaceDaySyncPopup({
     if (!normalized) {
       setEvents([]);
       setLoadingEvents(false);
-      setMessage('Enter the LiveRC site URL. Events will load automatically.');
+      setMessage('Enter the LiveRC or IMRC Live track URL. Events will load automatically.');
       return;
     }
 
     setLoadingEvents(true);
     setMessage('');
     try {
+      const found = await findRecentEvents(normalized, { limit: 30 });
+      if (requestId !== searchRequestRef.current) return;
       if (track?.id || track?.trackId) {
         await saveTrackLiveRcUrl(track.id || track.trackId, normalized);
       }
-      const found = await findRecentEvents(normalized, { limit: 30 });
       if (requestId !== searchRequestRef.current) return;
 
       setSiteUrl(normalized);
@@ -182,7 +183,7 @@ export default function RaceDaySyncPopup({
   return (
     <RaceDayPopup
       visible={visible}
-      title="Choose LiveRC Event"
+      title="Choose race event"
       subtitle="Recent events load automatically from this track."
       onClose={onClose}
       onDismiss={onDismiss}
@@ -193,7 +194,7 @@ export default function RaceDaySyncPopup({
       <View style={raceDayStyles.syncPickerStaticTop}>
         <View style={raceDayStyles.eventPickerHeadingRow}>
           <View>
-            <Text style={raceDayStyles.statLabel}>TRACK LIVERC SITE</Text>
+            <Text style={raceDayStyles.statLabel}>TRACK TIMING SITE</Text>
             <Text style={raceDayStyles.eventPickerSectionTitle}>Event source</Text>
           </View>
           <View style={[raceDayStyles.eventSearchStatus, loadingEvents && raceDayStyles.eventSearchStatusActive]}>
@@ -201,10 +202,19 @@ export default function RaceDaySyncPopup({
             <Text style={raceDayStyles.eventSearchStatusText} numberOfLines={1}>{loadingEvents ? 'SEARCHING' : 'READY'}</Text>
           </View>
         </View>
+        {track?.imrcLiveUrl && track?.liveRcUrl ? (
+          <View style={raceDayStyles.eventPickerHeadingRow}>
+            {[[track.liveRcUrl, 'LiveRC'], [track.imrcLiveUrl, 'IMRC Live']].map(([url, label]) => (
+              <TouchableOpacity key={label} accessibilityRole="button" onPress={() => { setSelectedEventUrl(''); setEvents([]); setSiteUrl(url); handleFindEvents(url); }}>
+                <Text style={raceDayStyles.eventPickerSectionTitle}>{label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        ) : null}
         <TextInput
           value={siteUrl}
           onChangeText={setSiteUrl}
-          placeholder="shopimrc.liverc.com"
+          placeholder="track.liverc.com or live.shopimrc.com/track-name"
           placeholderTextColor={raceDayColors.faint}
           autoCapitalize="none"
           autoCorrect={false}
@@ -214,7 +224,7 @@ export default function RaceDaySyncPopup({
           style={raceDayStyles.eventPickerInput}
         />
         <Text style={raceDayStyles.eventPickerUrlHint} numberOfLines={1}>
-          {loadingEvents ? 'Checking recent events…' : getEventsUrl(siteUrl) || 'Enter your track’s LiveRC address'}
+          {loadingEvents ? 'Checking recent events…' : getEventsUrl(siteUrl) || 'Enter your track’s timing address'}
         </Text>
 
         <View style={raceDayStyles.eventResultsHeader}>
@@ -230,7 +240,7 @@ export default function RaceDaySyncPopup({
         {loadingEvents && !events.length ? (
           <View style={raceDayStyles.eventPickerEmptyBox}>
             <ActivityIndicator color={raceDayColors.accent} />
-            <Text style={raceDayStyles.eventPickerEmptyTitle}>Loading LiveRC events</Text>
+            <Text style={raceDayStyles.eventPickerEmptyTitle}>Loading race events</Text>
             <Text style={raceDayStyles.eventPickerEmptyText}>Checking the track’s recent event list…</Text>
           </View>
         ) : events.length ? visibleEvents.map((event, index) => {
@@ -257,7 +267,7 @@ export default function RaceDaySyncPopup({
         }) : (
           <View style={raceDayStyles.eventPickerEmptyBox}>
             <Text style={raceDayStyles.eventPickerEmptyTitle}>No events found</Text>
-            <Text style={raceDayStyles.eventPickerEmptyText}>Check the LiveRC address above. The search will run again automatically.</Text>
+            <Text style={raceDayStyles.eventPickerEmptyText}>Check the track address above. The search will run again automatically.</Text>
           </View>
         )}
       </View>

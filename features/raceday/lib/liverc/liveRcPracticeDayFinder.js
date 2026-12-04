@@ -1,3 +1,5 @@
+import { imrcTrackUrl } from '../../../../src/utils/liveRcUrl';
+import { practiceDays } from '../imrcLiveApi';
 import {
   getPracticeDaySessionListUrl,
   getPracticeMonthCalendarUrl,
@@ -185,6 +187,7 @@ export function parsePracticeDaysFromHtml(html = '', siteUrl = '', { limit = 30 
 }
 
 export async function findPracticeDays(siteUrl = '', { limit = 30, monthKey = '' } = {}) {
+  if (imrcTrackUrl(siteUrl)) return practiceDays(siteUrl, monthKey, limit);
   const normalized = normalizeLiveRcPracticeSiteUrl(siteUrl);
   if (!normalized) return [];
 

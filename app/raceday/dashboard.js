@@ -1,3 +1,4 @@
+import { imrcTrackUrl } from '../../src/utils/liveRcUrl';
 import { getTimedLaps } from '../../features/raceday/components/RaceDayLapChart';
 import { useGuidedTour } from '../../features/support/components/GuidedTour';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -660,7 +661,7 @@ export default function RaceDayDashboardScreen() {
       phase: 'driver',
       status: 'searching-driver',
       driverName: cleanName,
-      message: `Searching LiveRC for ${cleanName} and available classes.`,
+      message: `Searching the event for ${cleanName} and available classes.`,
     };
     setVehicleLinkSessionItem(searchingItem);
     setAutoSyncProgress((previous) => mergeSyncProgress(previous, searchingItem));
@@ -776,7 +777,7 @@ export default function RaceDayDashboardScreen() {
                   <View style={raceDayStyles.trackEventIdentity}>
                     <Text style={raceDayStyles.trackNavigationLabel}>{hasLiveRcEvent ? 'SELECTED EVENT' : 'RACEDAY EVENT'}</Text>
                     <Text style={raceDayStyles.trackNavigationText} numberOfLines={1}>
-                      {hasLiveRcEvent ? selectedEventTitleLabel : 'Choose LiveRC Event'}
+                      {hasLiveRcEvent ? selectedEventTitleLabel : 'Choose race event'}
                     </Text>
                     <Text style={raceDayStyles.trackNavigationMeta} numberOfLines={1}>
                       {hasLiveRcEvent ? selectedEventDateLabel || 'Date not listed' : 'No event is currently selected'}
@@ -796,7 +797,7 @@ export default function RaceDayDashboardScreen() {
                 >
                   {syncing ? <ActivityIndicator size="small" /> : (
                     <>
-                      <Text style={raceDayStyles.trackNavigationLabel}>LIVERC</Text>
+                      <Text style={raceDayStyles.trackNavigationLabel}>{imrcTrackUrl(liveRcSiteUrl) ? 'IMRC LIVE' : 'LIVERC'}</Text>
                       <Text style={raceDayStyles.trackSyncText}>{hasLiveRcEvent ? 'RE-SYNC' : 'SYNC'}</Text>
                     </>
                   )}

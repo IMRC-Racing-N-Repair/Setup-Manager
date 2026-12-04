@@ -29,6 +29,8 @@ export function getRaceDayEventDateLabel(raceDay = {}) {
 }
 
 export function getLiveRcEventId(value = '') {
+  const imrcId = clean(value).match(/[?&]event=([a-z0-9_-]+)/i)?.[1];
+  if (imrcId) return imrcId;
   return clean(value).match(/[?&]id=(\d+)/i)?.[1] || '';
 }
 

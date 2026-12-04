@@ -111,16 +111,17 @@ export default function RaceDayPracticeDayPickerPopup({ visible, raceDay, track,
     if (!normalized) {
       setDays([]);
       setLoading(false);
-      setMessage('Enter a LiveRC site ending in liverc.com. Practice dates will load automatically.');
+      setMessage('Enter your LiveRC or IMRC Live track address. Practice dates will load automatically.');
       return;
     }
 
     setLoading(true);
     setMessage('');
     try {
-      if (track?.id || track?.trackId) await saveTrackLiveRcUrl(track.id || track.trackId, normalized);
       const found = await findPracticeDays(normalized, { limit: 30, monthKey });
       const local = await loadLocalFallback();
+      if (requestId !== searchRequestRef.current) return;
+      if (track?.id || track?.trackId) await saveTrackLiveRcUrl(track.id || track.trackId, normalized);
       if (requestId !== searchRequestRef.current) return;
 
       const merged = [...found, ...local.filter((localDay) => !found.some((day) => getPracticeKey(day) === getPracticeKey(localDay)))]
@@ -132,7 +133,7 @@ export default function RaceDayPracticeDayPickerPopup({ visible, raceDay, track,
       setSelectedKey(getPracticeKey(nextSelection));
       const currentIndex = nextSelection ? merged.findIndex((day) => getPracticeKey(day) === getPracticeKey(nextSelection)) : -1;
       setPracticePage(currentIndex >= 0 ? Math.floor(currentIndex / PRACTICE_DATES_PER_PAGE) : 0);
-      setMessage(found.length ? '' : 'No LiveRC practice dates were found for this month. Local practice dates are shown if available.');
+      setMessage(found.length ? '' : 'No practice dates were found for this month. Local practice dates are shown if available.');
     } catch (error) {
       if (requestId !== searchRequestRef.current) return;
       const local = await loadLocalFallback();
@@ -205,9 +206,18 @@ export default function RaceDayPracticeDayPickerPopup({ visible, raceDay, track,
           </View>
         </View>
 
-        <TextInput value={siteUrl} onChangeText={setSiteUrl} placeholder="shopimrc.liverc.com" placeholderTextColor={raceDayColors.faint} autoCapitalize="none" autoCorrect={false} keyboardType="url" returnKeyType="done" onSubmitEditing={() => loadPracticeDays(siteUrl, selectedMonthKey, selectedKey || selectedDayKey)} style={raceDayStyles.eventPickerInput} />
+        {track?.imrcLiveUrl && track?.liveRcUrl ? (
+          <View style={raceDayStyles.eventPickerHeadingRow}>
+            {[[track.liveRcUrl, 'LiveRC'], [track.imrcLiveUrl, 'IMRC Live']].map(([url, label]) => (
+              <TouchableOpacity key={label} accessibilityRole="button" onPress={() => { setSiteUrl(url); loadPracticeDays(url, selectedMonthKey, selectedDayKey); }}>
+                <Text style={raceDayStyles.eventPickerSectionTitle}>{label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        ) : null}
+        <TextInput value={siteUrl} onChangeText={setSiteUrl} placeholder="track.liverc.com or live.shopimrc.com/track-name" placeholderTextColor={raceDayColors.faint} autoCapitalize="none" autoCorrect={false} keyboardType="url" returnKeyType="done" onSubmitEditing={() => loadPracticeDays(siteUrl, selectedMonthKey, selectedKey || selectedDayKey)} style={raceDayStyles.eventPickerInput} />
         <Text style={raceDayStyles.eventPickerUrlHint} numberOfLines={1}>
-          {loading ? 'Checking practice dates…' : getPracticeMonthCalendarUrl(siteUrl, selectedMonthKey) || 'Enter your track’s LiveRC address'}
+          {loading ? 'Checking practice dates…' : getPracticeMonthCalendarUrl(siteUrl, selectedMonthKey) || 'Enter your track’s timing address'}
         </Text>
 
         <View style={styles.monthWrap}>

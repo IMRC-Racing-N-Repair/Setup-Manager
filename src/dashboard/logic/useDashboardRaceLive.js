@@ -47,7 +47,7 @@ export function useDashboardRaceLive(raceDayReady) {
     }, [raceDayReady]),
   );
 
-  const siteUrl = clean(context.track?.liveRcUrl || context.track?.livercUrl || context.raceDay?.siteUrl);
+  const siteUrl = clean(context.raceDay?.siteUrl || context.track?.liveRcUrl || context.track?.livercUrl || context.track?.imrcLiveUrl);
   const liveState = useLiveRcLiveFeed(siteUrl, Boolean(raceDayReady && siteUrl));
   const liveStatus = useMemo(
     () => getRaceDayLiveStatus(context.raceDay || {}, liveState),

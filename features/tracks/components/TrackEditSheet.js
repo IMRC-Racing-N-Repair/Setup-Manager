@@ -450,7 +450,7 @@ export default function TrackEditSheet({
                   value={track.liveRcUrl}
                   onChangeText={value => updateField('liveRcUrl', value)}
                   onBlur={normalizeLiveRcField}
-                  placeholder="https://thestable.liverc.com/"
+                  placeholder="https://track.liverc.com"
                   placeholderTextColor="#8B96AA"
                   style={[styles.textInput, errors.liveRcUrl && styles.inputError]}
                   autoCapitalize="none"
@@ -459,6 +459,25 @@ export default function TrackEditSheet({
                   returnKeyType="next"
                 />
                 {errors.liveRcUrl ? <Text style={styles.errorText}>{errors.liveRcUrl}</Text> : null}
+              </View>
+
+              <View style={styles.sheetFieldFull} onLayout={event => rememberFieldLayout('imrcLiveUrl', event)}>
+
+                <Text style={styles.inputLabel}>IMRC Live track URL</Text>
+                <TextInput
+                  {...getInputFocusProps('imrcLiveUrl')}
+                  value={track.imrcLiveUrl || ''}
+                  onChangeText={value => updateField('imrcLiveUrl', value)}
+
+                  placeholder="https://live.shopimrc.com/track-name"
+                  placeholderTextColor="#8B96AA"
+                  style={[styles.textInput, errors.imrcLiveUrl && styles.inputError]}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="url"
+                  returnKeyType="next"
+                />
+                {errors.imrcLiveUrl ? <Text style={styles.errorText}>{errors.imrcLiveUrl}</Text> : null}
               </View>
 
               <View style={styles.sheetSection}>

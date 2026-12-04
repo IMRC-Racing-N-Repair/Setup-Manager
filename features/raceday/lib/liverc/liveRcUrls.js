@@ -1,3 +1,4 @@
+import { imrcTrackUrl } from '../../../../src/utils/liveRcUrl';
 import { normalizeLiveRcOrigin } from '../../../../src/utils/liveRcUrl';
 
 export function ensureProtocol(url = '') {
@@ -20,16 +21,19 @@ export function getLiveRcOrigin(input = '') {
 }
 
 export function normalizeLiveRcSiteUrl(input = '') {
+  if (imrcTrackUrl(input)) return imrcTrackUrl(input);
   const origin = getLiveRcOrigin(input);
   return origin ? `${origin}/results/` : '';
 }
 
 export function normalizeLiveRcEventsUrl(input = '') {
+  if (imrcTrackUrl(input)) return imrcTrackUrl(input);
   const origin = getLiveRcOrigin(input);
   return origin ? `${origin}/events/` : '';
 }
 
 export function normalizeLiveRcEventUrl(input = '', fallbackSiteUrl = '') {
+  if (imrcTrackUrl(input)) return ensureProtocol(input);
   const url = ensureProtocol(input);
   if (!url) return '';
 
@@ -73,6 +77,7 @@ export function getHostLabel(url = '') {
 }
 
 export function sameLiveRcEvent(a = '', b = '') {
+  if (imrcTrackUrl(a) || imrcTrackUrl(b)) return Boolean(a && a === b);
   const aId = String(a).match(/[?&]id=(\d+)/)?.[1];
   const bId = String(b).match(/[?&]id=(\d+)/)?.[1];
   return Boolean(aId && bId && aId === bId);

@@ -12,7 +12,7 @@ const guides = {
   'track-add': [
     ['Track name · Required', 'Enter the venue or layout name you want to see in Garage and RaceDay.'],
     ['Track type · Required', 'Choose the racing style for this layout. Use the separate Surface field for carpet, clay, asphalt or another surface.'],
-    ['LiveRC URL · Suggested', 'Paste the track’s own LiveRC address, such as https://prwevents.liverc.com. RaceDay uses it to find events and sync results. You can save the track without it.'],
+    ['Race timing URL · Suggested', 'Paste the track’s LiveRC address or its live.shopimrc.com/track-name address. RaceDay uses it to find events and sync results. You can save the track without it.'],
   ],
   'run-results': [
     ['Choose your dashboard stats', 'Tap the stat boxes you want on this car’s main RaceDay card. “Shown” marks your selections. Tap a selected box to remove it. You can display up to three.'],

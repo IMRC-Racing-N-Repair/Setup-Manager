@@ -19,7 +19,7 @@ import { validateTrack } from '../storage/trackStorage';
 import { openTrackSubmissionEmail } from '../utils/trackSubmitEmail';
 import { trackStyles as styles } from '../styles/trackStyles';
 import AppScreenHeader from '../../../src/layout/AppScreenHeader';
-import { normalizeLiveRcOrigin } from '../../../src/utils/liveRcUrl';
+import { applyTrackLiveUrl, normalizeLiveRcOrigin, trackLiveUrl } from '../../../src/utils/liveRcUrl';
 
 const EMPTY_SUBMISSION = {
   trackName: '',
@@ -64,18 +64,20 @@ export default function TrackSubmitForm({ initialTrack, onCancel }) {
 
     setTrack(current => ({ ...current, [key]: nextValue }));
 
+    if (key === 'liveUrlDraft') setErrors(current => ({ ...current, liveRcUrl: undefined, imrcLiveUrl: undefined }));
     if (errors[key]) {
       setErrors(current => ({ ...current, [key]: undefined }));
     }
   }
 
   function normalizeLiveRcField() {
-    const normalized = normalizeLiveRcOrigin(track.liveRcUrl);
-    if (normalized) updateField('liveRcUrl', normalized);
+    const normalized = normalizeLiveRcOrigin(trackLiveUrl(track));
+    if (normalized) updateField('liveUrlDraft', normalized);
   }
 
   async function handleSubmit() {
-    const result = validateTrack(track);
+    const record = applyTrackLiveUrl(track);
+    const result = validateTrack(record);
 
     if (!result.isValid) {
       setErrors(result.errors);
@@ -84,7 +86,7 @@ export default function TrackSubmitForm({ initialTrack, onCancel }) {
 
     try {
       setSubmitting(true);
-      await openTrackSubmissionEmail(track);
+      await openTrackSubmissionEmail(record);
       setSubmitting(false);
     } catch (error) {
       setSubmitting(false);
@@ -174,12 +176,13 @@ export default function TrackSubmitForm({ initialTrack, onCancel }) {
           </View>
 
           <View style={halfFieldStyle}>
-            <Text style={styles.inputLabel}>LiveRC URL</Text>
+            <Text style={styles.inputLabel}>Live URL</Text>
             <TextInput
-              value={track.liveRcUrl}
-              onChangeText={value => updateField('liveRcUrl', value)}
+              value={trackLiveUrl(track)}
+              onChangeText={value => updateField('liveUrlDraft', value)}
               onBlur={normalizeLiveRcField}
-              placeholder="https://track.liverc.com"
+              accessibilityLabel="Live URL"
+              placeholder="track.liverc.com or live.shopimrc.com/track-name"
               placeholderTextColor="#64748B"
               style={[styles.textInput, errors.liveRcUrl && styles.inputError]}
               autoCapitalize="none"
@@ -189,21 +192,6 @@ export default function TrackSubmitForm({ initialTrack, onCancel }) {
             {errors.liveRcUrl ? <Text style={styles.errorText}>{errors.liveRcUrl}</Text> : null}
           </View>
 
-          <View style={halfFieldStyle}>
-            <Text style={styles.inputLabel}>IMRC Live track URL</Text>
-            <TextInput
-              value={track.imrcLiveUrl || ''}
-              onChangeText={value => updateField('imrcLiveUrl', value)}
-
-              placeholder="https://live.shopimrc.com/track-name"
-              placeholderTextColor="#64748B"
-              style={[styles.textInput, errors.imrcLiveUrl && styles.inputError]}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
-            />
-            {errors.imrcLiveUrl ? <Text style={styles.errorText}>{errors.imrcLiveUrl}</Text> : null}
-          </View>
 
           <View style={styles.compactSection}>
             <Text style={styles.compactSectionTitle}>Location</Text>

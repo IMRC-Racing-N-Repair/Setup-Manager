@@ -19,7 +19,7 @@ import { TrackTypeButton, TrackTypeOverlay } from './TrackTypeDropdown';
 import { trackStyles as styles } from '../styles/trackStyles';
 import { validateTrack } from '../storage/trackStorage';
 import { useSafeAreaLayout } from '../../../src/layout/safeAreaLayout';
-import { normalizeLiveRcOrigin } from '../../../src/utils/liveRcUrl';
+import { applyTrackLiveUrl, normalizeLiveRcOrigin, trackLiveUrl } from '../../../src/utils/liveRcUrl';
 
 const EMPTY_TRACK = {
   trackName: '',
@@ -139,6 +139,7 @@ export default function TrackEditSheet({
       [key]: nextValue,
     }));
 
+    if (key === 'liveUrlDraft') setErrors(current => ({ ...current, liveRcUrl: undefined, imrcLiveUrl: undefined }));
     if (errors[key]) {
       setErrors(current => ({
         ...current,
@@ -149,20 +150,21 @@ export default function TrackEditSheet({
 
   function normalizeLiveRcField() {
     getInputFocusProps('liveRcUrl').onBlur();
-    const normalized = normalizeLiveRcOrigin(track.liveRcUrl);
-    if (normalized) updateField('liveRcUrl', normalized);
+    const normalized = normalizeLiveRcOrigin(trackLiveUrl(track));
+    if (normalized) updateField('liveUrlDraft', normalized);
   }
 
   function handleSave() {
     if (actionLockedRef.current) return;
-    const result = validateTrack(track);
+    const record = applyTrackLiveUrl(track);
+    const result = validateTrack(record);
 
     if (!result.isValid) {
       setErrors(result.errors);
       return;
     }
 
-    onSave?.(track);
+    onSave?.(record);
   }
 
   function handleCancel() {
@@ -183,7 +185,8 @@ export default function TrackEditSheet({
 
   function handleSubmitTrack() {
     if (actionLockedRef.current) return;
-    const result = validateTrack(track);
+    const record = applyTrackLiveUrl(track);
+    const result = validateTrack(record);
 
     if (!result.isValid) {
       setErrors(result.errors);
@@ -444,13 +447,14 @@ export default function TrackEditSheet({
 
               <View style={styles.sheetFieldFull} onLayout={event => rememberFieldLayout('liveRcUrl', event)}>
                 <FieldGuide guide={fieldGuide} index={2} />
-                <Text style={styles.inputLabel}>LiveRC URL</Text>
+                <Text style={styles.inputLabel}>Live URL</Text>
                 <TextInput
                   {...getInputFocusProps('liveRcUrl')}
-                  value={track.liveRcUrl}
-                  onChangeText={value => updateField('liveRcUrl', value)}
+                  value={trackLiveUrl(track)}
+                  onChangeText={value => updateField('liveUrlDraft', value)}
                   onBlur={normalizeLiveRcField}
-                  placeholder="https://track.liverc.com"
+                  accessibilityLabel="Live URL"
+              placeholder="track.liverc.com or live.shopimrc.com/track-name"
                   placeholderTextColor="#8B96AA"
                   style={[styles.textInput, errors.liveRcUrl && styles.inputError]}
                   autoCapitalize="none"
@@ -461,24 +465,6 @@ export default function TrackEditSheet({
                 {errors.liveRcUrl ? <Text style={styles.errorText}>{errors.liveRcUrl}</Text> : null}
               </View>
 
-              <View style={styles.sheetFieldFull} onLayout={event => rememberFieldLayout('imrcLiveUrl', event)}>
-
-                <Text style={styles.inputLabel}>IMRC Live track URL</Text>
-                <TextInput
-                  {...getInputFocusProps('imrcLiveUrl')}
-                  value={track.imrcLiveUrl || ''}
-                  onChangeText={value => updateField('imrcLiveUrl', value)}
-
-                  placeholder="https://live.shopimrc.com/track-name"
-                  placeholderTextColor="#8B96AA"
-                  style={[styles.textInput, errors.imrcLiveUrl && styles.inputError]}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  keyboardType="url"
-                  returnKeyType="next"
-                />
-                {errors.imrcLiveUrl ? <Text style={styles.errorText}>{errors.imrcLiveUrl}</Text> : null}
-              </View>
 
               <View style={styles.sheetSection}>
                 <Text style={styles.sheetSectionTitle}>Location</Text>

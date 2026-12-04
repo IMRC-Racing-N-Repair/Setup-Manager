@@ -1,3 +1,5 @@
+import { imrcTrackUrl } from '../../../../src/utils/liveRcUrl';
+import { syncImrcPractice } from '../imrcLiveSync';
 import { appendRaceDayPracticeSessions } from '../raceDayPracticeStorage';
 import { normalizeId } from '../raceDayModel';
 import { fetchLiveRcText } from './liveRcClient';
@@ -19,6 +21,8 @@ export async function syncLiveRcPracticeDay({
   siteUrl,
   onProgress,
 } = {}) {
+  const source = siteUrl || practiceDay?.siteUrl || raceDay?.practiceSiteUrl || raceDay?.siteUrl || track?.liveRcUrl;
+  if (imrcTrackUrl(source)) return syncImrcPractice({ raceDay, vehicles, practiceDay, siteUrl: source, onProgress });
   const raceDayId = raceDay?.id || raceDay?.raceDayId;
   if (!raceDayId) throw new Error('No active RaceDay was found for Practice refresh.');
   if (!practiceDay?.key && !practiceDay?.practiceUrl) throw new Error('Select a practice date first.');

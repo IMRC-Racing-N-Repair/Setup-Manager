@@ -1,3 +1,4 @@
+import { standings } from '../imrcLiveApi';
 import { fetchLiveRcText } from './liveRcClient';
 import { getRows, getCells, stripTags, textKey, parseHiddenName } from './liveRcHtml';
 import {
@@ -181,6 +182,7 @@ function buildFallbackRows(visibleRows = [], run = {}) {
 }
 
 export async function buildRaceResultsForRun(run = {}, { includeAll = false } = {}) {
+  if (run.source === 'imrc-live') return standings(run, includeAll ? Infinity : 5);
   const raceUrl = run.raceUrl || run.resultUrl || run.url || '';
   if (!raceUrl) return [];
 

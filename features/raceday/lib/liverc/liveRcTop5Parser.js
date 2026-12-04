@@ -1,3 +1,4 @@
+import { standings } from '../imrcLiveApi';
 import { getRows, getCells, getAnchors, stripTags, textKey, parseNumber, parseHiddenName } from './liveRcHtml';
 import { classMatches } from './liveRcClassFinder';
 import { fetchLiveRcText } from './liveRcClient';
@@ -1013,6 +1014,7 @@ function buildRowsFromQualifierRankingTargets(targets = [], racerRows = [], driv
 }
 
 export async function buildQualifierTop5ForRun(run = {}, { eventHtml, rankingHtml } = {}) {
+  if (run.source === 'imrc-live') return standings(run, 5);
   const roundLabel = run?.roundLabel || '';
   const className = run?.className || run?.raceClassName || '';
   const driver = run?.driver || {};

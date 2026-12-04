@@ -1,4 +1,4 @@
-import { normalizeLiveRcOrigin } from '../../../../src/utils/liveRcUrl';
+import { imrcTrackUrl, normalizeLiveRcOrigin } from '../../../../src/utils/liveRcUrl';
 
 function cleanUrl(value = '') {
   return String(value || '').trim();
@@ -36,6 +36,7 @@ export function normalizeLiveRcPracticeSiteUrl(value = '') {
 }
 
 export function getPracticeUrl(siteUrl = '') {
+  if (imrcTrackUrl(siteUrl)) return imrcTrackUrl(siteUrl);
   const normalized = normalizeLiveRcPracticeSiteUrl(siteUrl);
   if (!normalized) return '';
   return `${stripTrailingSlash(normalized)}/practice/`;

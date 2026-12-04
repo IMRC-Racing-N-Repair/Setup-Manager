@@ -1,3 +1,5 @@
+import { imrcTrackUrl } from '../../../src/utils/liveRcUrl';
+import { ImrcLiveFeed } from '../lib/imrcLiveApi';
 import { useCallback, useState } from 'react';
 import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
@@ -21,7 +23,8 @@ export default function useLiveRcFeedLifecycle(siteUrl, enabled, transportOption
         };
       }
 
-      feed = new LiveRcLiveFeed({
+      const Feed = imrcTrackUrl(siteUrl) ? ImrcLiveFeed : LiveRcLiveFeed;
+      feed = new Feed({
         ...transportOptions,
         siteUrl,
         onState: (nextState) => {

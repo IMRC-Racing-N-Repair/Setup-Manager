@@ -33,7 +33,14 @@ export function getLiveRcHost(value = '') {
   return '';
 }
 
+export function imrcTrackUrl(value = '') {
+  const match = String(value).trim().match(/^(?:https?:\/\/)?live\.shopimrc\.com\/([a-z0-9]+(?:-[a-z0-9]+)*)\/?(?:[?#][^\s]*)?$/i);
+  return match ? 'https://live.shopimrc.com/' + match[1].toLowerCase() : '';
+}
+
 export function normalizeLiveRcOrigin(value = '') {
+  const track = imrcTrackUrl(value);
+  if (track) return track;
   const host = getLiveRcHost(value);
   return host ? `https://${host}` : '';
 }

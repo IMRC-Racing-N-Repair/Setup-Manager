@@ -1,3 +1,5 @@
+import { imrcTrackUrl } from '../../../../src/utils/liveRcUrl';
+import { syncImrcEvent } from '../imrcLiveSync';
 import { fetchEntryListHtml } from './liveRcEntryList';
 import { findDriverClassCandidatesInEntryList, findDriverInEntryList } from './liveRcDriverFinder';
 import { scanRaceLinks } from './liveRcRaceScanner';
@@ -465,6 +467,7 @@ export async function syncLiveRcForVehicle({
 }
 
 export async function syncLiveRcRaceDay({ raceDay, track, vehicles = [], eventUrl, siteUrl, onProgress, existingRuns = [], shouldCancel } = {}) {
+  if (imrcTrackUrl(eventUrl || raceDay?.eventUrl)) return syncImrcEvent({ raceDay, vehicles, eventUrl: eventUrl || raceDay.eventUrl, onProgress, shouldCancel });
   const results = [];
   for (const vehicle of vehicles) {
     throwIfCancelled(shouldCancel);

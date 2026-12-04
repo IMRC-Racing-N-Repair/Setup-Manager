@@ -9,6 +9,7 @@ export function buildTrackExportPayload(track) {
     schemaVersion: TRACK_IMPORT_VERSION,
     name: track.trackName || track.name || '',
     trackType: track.trackType || '',
+    imrcLiveUrl: track.imrcLiveUrl || '',
     liveRcUrl: track.liveRcUrl || '',
     streetAddress: track.address || track.streetAddress || '',
     cityState: track.cityState || [track.city, track.state].filter(Boolean).join(', '),

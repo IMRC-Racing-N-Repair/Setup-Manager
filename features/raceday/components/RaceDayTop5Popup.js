@@ -234,7 +234,7 @@ export default function RaceDayTop5Popup({ visible, run, onClose, desktop = fals
   return (
     <RaceDayPopup
       visible={visible}
-      title="Top 5"
+      title={run?.source === 'imrc-live' ? 'Race Top 5' : 'Top 5'}
       subtitle={run ? `${roundLabel}${className ? ` • ${className}` : ''}` : 'No result selected'}
       onClose={onClose}
       centered

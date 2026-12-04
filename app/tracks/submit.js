@@ -18,6 +18,7 @@ export default function TrackSubmitScreen() {
     state: params?.state ? String(params.state) : '',
     zipCode: params?.zipCode ? String(params.zipCode) : '',
     phone: params?.phone ? String(params.phone) : '',
+    imrcLiveUrl: String(params?.imrcLiveUrl || ''),
     liveRcUrl: params?.liveRcUrl ? String(params.liveRcUrl) : '',
     direction: params?.direction ? String(params.direction) : '',
     tractionLevel: params?.tractionLevel ? String(params.tractionLevel) : '',

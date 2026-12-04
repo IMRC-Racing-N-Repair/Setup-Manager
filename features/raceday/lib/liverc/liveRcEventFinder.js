@@ -1,3 +1,5 @@
+import { imrcTrackUrl } from '../../../../src/utils/liveRcUrl';
+import { events as findImrcEvents } from '../imrcLiveApi';
 import { fetchLiveRcText } from './liveRcClient';
 import { getEventsUrl, resolveLiveRcUrl, normalizeLiveRcEventUrl } from './liveRcUrls';
 import { getAnchors, getCells, getRows, stripTags } from './liveRcHtml';
@@ -171,10 +173,17 @@ export function parseEventsFromHtml(html = '', siteUrl = '') {
 }
 
 export async function findRecentEvents(siteUrl, { limit = 30, debug } = {}) {
+  if (imrcTrackUrl(siteUrl)) return findImrcEvents(siteUrl, limit);
   const eventsUrl = getEventsUrl(siteUrl);
   debug?.add?.('eventFinder:fetch', { eventsUrl });
   const html = await fetchLiveRcText(eventsUrl);
   const events = parseEventsFromHtml(html, eventsUrl).slice(0, limit);
   debug?.add?.('eventFinder:parsed', { count: events.length, events: events.map((event) => event.title) });
   return events;
+}
+
+export async function findEventByUrl(siteUrl, eventUrl) {
+  const wanted = normalizeLiveRcEventUrl(eventUrl, siteUrl);
+  const events = await findRecentEvents(siteUrl, { limit: Infinity });
+  return events.find(event => event.eventUrl === wanted) || null;
 }

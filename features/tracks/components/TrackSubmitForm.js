@@ -179,7 +179,7 @@ export default function TrackSubmitForm({ initialTrack, onCancel }) {
               value={track.liveRcUrl}
               onChangeText={value => updateField('liveRcUrl', value)}
               onBlur={normalizeLiveRcField}
-              placeholder="https://thestable.liverc.com/"
+              placeholder="https://track.liverc.com"
               placeholderTextColor="#64748B"
               style={[styles.textInput, errors.liveRcUrl && styles.inputError]}
               autoCapitalize="none"
@@ -187,6 +187,22 @@ export default function TrackSubmitForm({ initialTrack, onCancel }) {
               keyboardType="url"
             />
             {errors.liveRcUrl ? <Text style={styles.errorText}>{errors.liveRcUrl}</Text> : null}
+          </View>
+
+          <View style={halfFieldStyle}>
+            <Text style={styles.inputLabel}>IMRC Live track URL</Text>
+            <TextInput
+              value={track.imrcLiveUrl || ''}
+              onChangeText={value => updateField('imrcLiveUrl', value)}
+
+              placeholder="https://live.shopimrc.com/track-name"
+              placeholderTextColor="#64748B"
+              style={[styles.textInput, errors.imrcLiveUrl && styles.inputError]}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+            />
+            {errors.imrcLiveUrl ? <Text style={styles.errorText}>{errors.imrcLiveUrl}</Text> : null}
           </View>
 
           <View style={styles.compactSection}>

@@ -48,3 +48,18 @@ export function normalizeLiveRcOrigin(value = '') {
 export function isLiveRcUrl(value = '') {
   return Boolean(normalizeLiveRcOrigin(value));
 }
+
+export function trackLiveUrl(track = {}) {
+  return track.liveUrlDraft ?? (track.liveRcUrl || track.livercUrl || track.liveRCUrl || track.liveRc || track.liverc || track.imrcLiveUrl || '');
+}
+
+export function applyTrackLiveUrl(track) {
+  const { liveUrlDraft, ...saved } = track;
+  if (liveUrlDraft === undefined) return saved;
+  const raw = liveUrlDraft.trim();
+  const normalized = normalizeLiveRcOrigin(raw);
+  if (normalized && normalized === normalizeLiveRcOrigin(trackLiveUrl(saved))) return saved;
+  const imrcLiveUrl = imrcTrackUrl(raw);
+  for (const alias of ['livercUrl', 'liveRCUrl', 'liveRc', 'liverc']) delete saved[alias];
+  return { ...saved, imrcLiveUrl, liveRcUrl: imrcLiveUrl ? '' : normalized || raw };
+}

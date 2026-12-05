@@ -19,7 +19,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
 import { db } from "./firebaseClient";
-import { doc, getDoc, writeBatch, serverTimestamp } from "firebase/firestore";
+import { Bytes, doc, getDoc, writeBatch, serverTimestamp } from "firebase/firestore";
+import { GZIP_BACKUP_ENCODING, packCloudBackup, unpackCloudBackup } from "./cloudBackupCompression";
 
 // -----------------------------------------------------------------------------
 // Static + dynamic sync model
@@ -97,15 +98,10 @@ const TOMBSTONE_KEEP_MS = 180 * 24 * 60 * 60 * 1000;
 const MAX_SETUPS_PER_VEHICLE_TRACK = 10;
 
 // -----------------------------------------------------------------------------
-// Cloud payload format / future compression gate
+// Cloud backup encoding
 // -----------------------------------------------------------------------------
-// Keep this OFF for the 2.0 launch. The app will continue writing readable JSON
-// in `payload`, while every cloud read/write goes through encode/decode helpers.
-// Later, compression can be enabled by adding a codec inside encodePayloadForCloudDoc()
-// and decodePayloadFromCloudDoc() without changing any screens.
+const FIRESTORE_DOCUMENT_LIMIT = 1024 * 1024;
 const CLOUD_PAYLOAD_ENCODING_JSON = "json-v1";
-const CLOUD_PAYLOAD_ENCODING_LZ_UTF16 = "lz-string-utf16-v1"; // reserved for future use
-const CLOUD_PAYLOAD_COMPRESSED_ENABLED = false;
 
 const CLOUD_SCHEMA_VERSION = "2.0.0";
 const LOCAL_SCHEMA_KEY = "@imrc_schema_version_v1";
@@ -233,85 +229,77 @@ function stableStringify(obj) {
   return walk(obj);
 }
 
-function getJsonByteLength(value) {
-  try {
-    return JSON.stringify(value || {}).length;
-  } catch {
-    return 0;
+function utf8ByteLength(text) {
+  let bytes = 0;
+  for (const character of text) {
+    const codePoint = character.codePointAt(0);
+    bytes += codePoint < 0x80 ? 1 : codePoint < 0x800 ? 2 : codePoint < 0x10000 ? 3 : 4;
   }
+  return bytes;
 }
 
-function encodePayloadForCloudDoc(payload) {
-  // JSON stays the default for now. This preserves inspectability in Firebase and
-  // avoids adding a new dependency before we actually need compression.
-  const rawBytes = getJsonByteLength(payload || {});
+function encodePayloadForCloudDoc(payload, forceGzip = false) {
+  const json = JSON.stringify(payload);
+  const rawBytes = utf8ByteLength(json);
+  // JSON escaping can inflate the estimate. Count actual string values before
+  // ruling out the legacy Firestore map, even for an already-compressed backup.
+  const definitelyTooLarge = rawBytes >= FIRESTORE_DOCUMENT_LIMIT &&
+    Object.values(payload).reduce((total, value) => total + (typeof value === "string" ? utf8ByteLength(value) : 0), 0) >= FIRESTORE_DOCUMENT_LIMIT;
 
-  if (!CLOUD_PAYLOAD_COMPRESSED_ENABLED) {
+  if (forceGzip || definitelyTooLarge) {
+    const packed = packCloudBackup(json);
     return {
-      payload: payload || {},
-      payloadEncoding: CLOUD_PAYLOAD_ENCODING_JSON,
-      payloadCompressed: null,
+      payload: null,
+      payloadEncoding: GZIP_BACKUP_ENCODING,
+      payloadCompressed: Bytes.fromUint8Array(packed.bytes),
       payloadCodecVersion: 1,
-      payloadBytesRaw: rawBytes,
-      payloadBytesStored: rawBytes,
+      payloadBytesRaw: packed.rawBytes,
+      payloadBytesStored: packed.bytes.byteLength,
       compressionReady: true,
-      compressionEnabled: false,
+      compressionEnabled: true,
     };
   }
 
-  // Future hook:
-  // 1. Install: npm install lz-string
-  // 2. Import at top: import LZString from "lz-string";
-  // 3. Replace this block with:
-  //    const json = JSON.stringify(payload || {});
-  //    const packed = LZString.compressToUTF16(json);
-  //    return {
-  //      payload: null,
-  //      payloadEncoding: CLOUD_PAYLOAD_ENCODING_LZ_UTF16,
-  //      payloadCompressed: packed,
-  //      payloadCodecVersion: 1,
-  //      payloadBytesRaw: json.length,
-  //      payloadBytesStored: String(packed || "").length,
-  //      compressionReady: true,
-  //      compressionEnabled: true,
-  //    };
-  throw new Error("[CloudSync] Compression is reserved but no compression codec is wired yet.");
+  return {
+    payload,
+    payloadEncoding: CLOUD_PAYLOAD_ENCODING_JSON,
+    payloadCompressed: null,
+    payloadCodecVersion: 1,
+    payloadBytesRaw: rawBytes,
+    payloadBytesStored: rawBytes,
+    compressionReady: true,
+    compressionEnabled: false,
+  };
 }
 
 function decodePayloadFromCloudDoc(data) {
   const docData = data && typeof data === "object" ? data : {};
+  const schema = String(docData.schemaVersion ?? "").trim();
+  if (schema && schema !== CLOUD_SCHEMA_VERSION && !/^1(?:\.\d+){0,2}$/.test(schema)) {
+    throw new Error(`Cloud backup schema ${schema} is unsupported by this app. Update the app before syncing.`);
+  }
   const encoding = String(docData.payloadEncoding || "").trim();
 
-  // Existing / legacy cloud docs.
-  if (docData.payload && typeof docData.payload === "object") {
+  if (encoding === GZIP_BACKUP_ENCODING) {
+    if (!(docData.payloadCompressed instanceof Bytes)) {
+      throw new Error("The compressed cloud backup is missing its binary payload.");
+    }
     return {
-      payload: docData.payload || {},
-      encoding: encoding || CLOUD_PAYLOAD_ENCODING_JSON,
-      compressed: false,
-      needsRewrite: encoding !== CLOUD_PAYLOAD_ENCODING_JSON || !!docData.payloadCompressed,
+      payload: unpackCloudBackup(docData.payloadCompressed.toUint8Array(), docData.payloadBytesRaw),
+      compressed: true,
     };
   }
 
-  // Future compressed cloud docs. This branch is intentionally centralized so
-  // compression can be added later without screen changes.
-  if (docData.payloadCompressed) {
-    if (encoding === CLOUD_PAYLOAD_ENCODING_LZ_UTF16) {
-      // Future hook:
-      // const raw = LZString.decompressFromUTF16(String(docData.payloadCompressed || ""));
-      // return { payload: raw ? JSON.parse(raw) : {}, encoding, compressed: true, needsRewrite: false };
-      throw new Error(
-        "[CloudSync] This backup uses compressed payloads, but this build does not include the compression codec yet."
-      );
-    }
-
-    throw new Error(`[CloudSync] Unsupported cloud payload encoding: ${encoding || "unknown"}`);
+  if (encoding && encoding !== CLOUD_PAYLOAD_ENCODING_JSON) {
+    throw new Error(`[CloudSync] Unsupported cloud payload encoding: ${encoding}`);
+  }
+  if (docData.payloadCompressed != null) {
+    throw new Error("The compressed cloud backup is missing its encoding.");
   }
 
   return {
-    payload: {},
-    encoding: encoding || CLOUD_PAYLOAD_ENCODING_JSON,
+    payload: docData.payload && typeof docData.payload === "object" ? docData.payload : {},
     compressed: false,
-    needsRewrite: false,
   };
 }
 
@@ -1539,6 +1527,24 @@ async function commitBackupDoc({ ref, data }) {
   await batch.commit();
 }
 
+async function writeCompatibleBackup(ref, payload, metadata) {
+  async function write(encoded) {
+    const { payloadBytesRaw, payloadBytesStored, payloadEncoding, compressionReady, compressionEnabled } = encoded;
+    const sync = { ...metadata.sync, payloadBytesRaw, payloadBytesStored, payloadEncoding, compressionReady, compressionEnabled };
+    await commitBackupDoc({ ref, data: { ...metadata, ...encoded, sync } });
+  }
+  const encoded = encodePayloadForCloudDoc(payload);
+  try {
+    await write(encoded);
+  } catch (error) {
+    // Field names, document metadata and UTF-8 overhead can put a borderline
+    // backup over the limit. Retry only a definitive document-size rejection.
+    const sizeRejected = /exceeds the maximum allowed size|document.*(?:too large|larger than|exceeds.*(?:size|bytes))|longer than 1048487 bytes/i.test(String(error?.message || ""));
+    if (encoded.compressionEnabled || !sizeRejected) throw error;
+    await write(encodePayloadForCloudDoc(payload, true));
+  }
+}
+
 async function _pushLocalToCloudInternal({
   uid,
   appVersion = "",
@@ -1558,8 +1564,8 @@ async function _pushLocalToCloudInternal({
       const snap = await getDoc(ref);
       logRead(`pushLocalToCloud:prewrite:${reason || "sync"}`);
       if (snap.exists()) {
-        const data = snap.data() || {};
-        incomingCloudPayload = decodePayloadFromCloudDoc(data).payload || {};
+        const backup = decodePayloadFromCloudDoc(snap.data());
+        incomingCloudPayload = backup.payload;
         mergeWithCloud = true;
       }
     } catch (e) {
@@ -1597,8 +1603,6 @@ async function _pushLocalToCloudInternal({
   const { counts, payloadBytes } = payloadStats(mergedPayload);
   const dirtyState = await getDirtyState();
 
-  const cloudPayloadDoc = encodePayloadForCloudDoc(mergedPayload);
-
   const syncInfo = {
     lastDirection: "push",
     lastSyncAtMs: Date.now(),
@@ -1614,29 +1618,20 @@ async function _pushLocalToCloudInternal({
     mergedHash,
     cloudClientUpdatedAt: clientUpdatedAt,
     payloadBytes,
-    payloadBytesRaw: cloudPayloadDoc.payloadBytesRaw,
-    payloadBytesStored: cloudPayloadDoc.payloadBytesStored,
-    payloadEncoding: cloudPayloadDoc.payloadEncoding,
-    compressionReady: cloudPayloadDoc.compressionReady,
-    compressionEnabled: cloudPayloadDoc.compressionEnabled,
     counts,
     changedKeys,
     schemaVersion: CLOUD_SCHEMA_VERSION,
     lastError: "",
   };
 
-  await commitBackupDoc({
-    ref,
-    data: {
-      ...cloudPayloadDoc,
-      schemaVersion: CLOUD_SCHEMA_VERSION,
-      clientUpdatedAt,
-      appVersion: String(appVersion || ""),
-      reason: String(reason || ""),
-      deviceId,
-      updatedAt: serverTimestamp(),
-      sync: syncInfo,
-    },
+  await writeCompatibleBackup(ref, mergedPayload, {
+    schemaVersion: CLOUD_SCHEMA_VERSION,
+    clientUpdatedAt,
+    appVersion: String(appVersion || ""),
+    reason: String(reason || ""),
+    deviceId,
+    updatedAt: serverTimestamp(),
+    sync: syncInfo,
   });
   logWrite(`pushLocalToCloud:${reason || "sync"}`);
 
@@ -2032,7 +2027,8 @@ async function runV2ConversionAndPurgeInternal({ uid, appVersion = "" } = {}) {
   }
 
   const cloudData = snap.exists() ? snap.data() || {} : {};
-  const cloudPayload = migratePayloadToV2(decodePayloadFromCloudDoc(cloudData).payload || {}).payload;
+  const backup = decodePayloadFromCloudDoc(cloudData);
+  const cloudPayload = migratePayloadToV2(backup.payload).payload;
   return pushLocalToCloud({
     uid,
     appVersion,
@@ -2137,7 +2133,8 @@ async function autoCloudSyncOnSignInInternal({ uid, appVersion = "" }) {
 
   const cloudExists = snap.exists();
   const cloudData = cloudExists ? snap.data() || {} : {};
-  const cloudMigration = migratePayloadToV2(decodePayloadFromCloudDoc(cloudData).payload || {});
+  const backup = decodePayloadFromCloudDoc(cloudData);
+  const cloudMigration = migratePayloadToV2(backup.payload);
   const cloudPayload = cloudMigration.payload;
   const cloudNeedsPurge = cloudExists && (cloudMigration.changed || cloudData.schemaVersion !== CLOUD_SCHEMA_VERSION);
   const localEmpty = await isLocalEmpty();
@@ -2299,7 +2296,8 @@ async function runManualCloudSyncInternal({ uid, appVersion = "" }) {
 
   const cloudExists = snap.exists();
   const cloudData = cloudExists ? snap.data() || {} : {};
-  const cloudMigration = migratePayloadToV2(decodePayloadFromCloudDoc(cloudData).payload || {});
+  const backup = decodePayloadFromCloudDoc(cloudData);
+  const cloudMigration = migratePayloadToV2(backup.payload);
   const cloudPayload = cloudMigration.payload;
   const cloudNeedsPurge = cloudExists && (cloudMigration.changed || cloudData.schemaVersion !== CLOUD_SCHEMA_VERSION);
 

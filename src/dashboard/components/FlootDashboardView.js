@@ -88,9 +88,10 @@ export default function FlootDashboardView({
       : !eventMatches
         ? 'Waiting for LiveRC to identify the current event'
         : nextRace?.className || 'Lineup details will appear after sync';
-  const raceDayTrackName = loading
-    ? 'Checking saved RaceDay'
-    : textValue(raceLive?.selectedTrack?.name || raceLive?.selectedTrack?.trackName, 'No track selected');
+  const raceDayTrackName = loading ? 'Checking saved RaceDay'
+    : raceDayReady && raceLive?.raceDay
+      ? textValue(raceLive?.selectedTrack?.name || raceLive?.selectedTrack?.trackName, 'RaceDay')
+      : 'No active RaceDay';
   const sponsorImage = sponsor?.logo || sponsor?.image || '';
   const syncColor = statusDotColor || '#6F7D74';
   const syncLabel = !signedIn ? 'SIGN IN'

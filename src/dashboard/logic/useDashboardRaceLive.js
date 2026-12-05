@@ -1,3 +1,4 @@
+import { DeviceEventEmitter } from 'react-native';
 import { useCallback, useMemo, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 
@@ -26,11 +27,13 @@ export function useDashboardRaceLive(raceDayReady) {
   useFocusEffect(
     useCallback(() => {
       let mounted = true;
-      (async () => {
+      let generation = 0;
+      async function refresh() {
+        const request = ++generation;
         try {
           const raceDay = await getActiveRaceDay();
           if (!raceDay || !raceDayReady) {
-            if (mounted) setContext({ raceDay: null, track: null, vehicles: [], lineups: [] });
+            if (mounted && request === generation) setContext({ raceDay: null, track: null, vehicles: [], lineups: [] });
             return;
           }
           const [track, vehicles, lineups] = await Promise.all([
@@ -38,12 +41,14 @@ export function useDashboardRaceLive(raceDayReady) {
             getVehiclesByIds(raceDay.vehicleIds || []),
             getRaceDayLineups(raceDay),
           ]);
-          if (mounted) setContext({ raceDay, track, vehicles, lineups });
+          if (mounted && request === generation) setContext({ raceDay, track, vehicles, lineups });
         } catch {
-          if (mounted) setContext({ raceDay: null, track: null, vehicles: [], lineups: [] });
+          if (mounted && request === generation) setContext({ raceDay: null, track: null, vehicles: [], lineups: [] });
         }
-      })();
-      return () => { mounted = false; };
+      }
+      void refresh();
+      const subscription = DeviceEventEmitter.addListener('raceDayCloudChanged', refresh);
+      return () => { mounted = false; subscription.remove(); };
     }, [raceDayReady]),
   );
 

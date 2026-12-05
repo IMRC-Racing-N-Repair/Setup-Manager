@@ -142,14 +142,14 @@ export async function syncImrcEvent({
     });
   }
   checkCancel();
-  const previous = await getRaceDayLineups(raceDay.id);
+  const previous = await getRaceDayLineups({ ...raceDay, eventUrl });
   const refreshed = new Set(
     vehicles.map((vehicle) => vehicle.id || vehicle.vehicleId),
   );
   checkCancel();
   await saveRaceDayLineups(raceDay.id, [
     ...previous.filter((row) => !refreshed.has(row.vehicleId)),
-    ...lineups,
+    ...lineups.map(row => ({ ...row, eventUrl })),
   ]);
   if (runs.length) await addRaceDayRuns(raceDay.id, runs);
   return {

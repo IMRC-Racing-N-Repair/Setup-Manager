@@ -117,7 +117,7 @@ export function useRaceDayHome({ router, authUser, version, onRefresh } = {}) {
     const st = await getRaceDayActiveState();
     const activeId = String(st?.obj?.id || st?.obj?.raceDayId || st?.obj?.sessionId || '').trim();
     const anyActiveSession = sessions.some((s) => String(s?.status || '').toLowerCase() === 'active');
-    const endedInSessions = !!activeId && sessions.some((s) => String(s?.id || '').trim() === activeId && String(s?.status || '').toLowerCase() === 'ended');
+    const endedInSessions = !!activeId && (!!(await AsyncStorage.getItem(`@raceDayClosed_${activeId}`)) || sessions.some((s) => String(s?.id || '').trim() === activeId && String(s?.status || '').toLowerCase() === 'ended'));
     const endedAndPointerCleared = !activeId && !!st?.ended;
     const canContinue =
       !!st.active &&
@@ -291,7 +291,7 @@ export function useRaceDayHome({ router, authUser, version, onRefresh } = {}) {
   const setActivePointerFromSession = useCallback(async (session) => {
     const s = session && typeof session === 'object' ? session : {};
     const id = String(s.id || s.sessionId || s.raceDayId || '').trim();
-    if (!id) return false;
+    if (!id || s.status === 'ended' || await AsyncStorage.getItem(`@raceDayClosed_${id}`)) return false;
     const now = Date.now();
     const trackId = String(s.trackId || s?.track?.id || s?.track?.trackId || '').trim();
     const vehicleIds = Array.isArray(s.vehicleIds) ? s.vehicleIds.map((x) => String(x || '')).filter(Boolean) : [];

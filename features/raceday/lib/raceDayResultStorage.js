@@ -1,3 +1,4 @@
+import { normalizeLiveRcEventUrl } from './liverc/liveRcUrls';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { raceDayRunsKey, normalizeId } from './raceDayModel';
 
@@ -15,9 +16,12 @@ async function setJson(key, value) {
   await AsyncStorage.setItem(key, JSON.stringify(value));
 }
 
-export async function getRaceDayRuns(raceDayId) {
+export async function getRaceDayRuns(raceDayId, eventUrl) {
   const runs = await getJson(raceDayRunsKey(raceDayId), []);
-  return Array.isArray(runs) ? runs : [];
+  if (!Array.isArray(runs)) return [];
+  if (eventUrl === undefined) return runs;
+  const selected = normalizeLiveRcEventUrl(eventUrl);
+  return selected ? runs.filter(run => normalizeLiveRcEventUrl(run.eventUrl) === selected) : [];
 }
 
 export async function saveRaceDayRuns(raceDayId, runs = []) {

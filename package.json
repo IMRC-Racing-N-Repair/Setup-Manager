@@ -1,6 +1,6 @@
 {
   "name": "imrc-setup-manager",
-  "version": "2.1.13",
+  "version": "26.12.4",
   "main": "./index.js",
   "packageManager": "npm@10.9.2",
   "engines": {

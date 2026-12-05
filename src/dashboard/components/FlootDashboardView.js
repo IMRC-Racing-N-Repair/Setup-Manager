@@ -115,10 +115,10 @@ export default function FlootDashboardView({
     : activeTrack
       ? [activeTrack.surface, activeTrack.type || activeTrack.trackType].filter(Boolean).join(' · ') || 'Track details'
       : 'No track selected';
-  const raceDayTrackName = textValue(
-    raceLive?.selectedTrack?.name || raceLive?.selectedTrack?.trackName,
-    workspaceTrackName,
-  );
+  const raceDayTrackName = loading ? 'Checking saved RaceDay'
+    : raceDayReady && raceLive?.raceDay
+      ? textValue(raceLive?.selectedTrack?.name || raceLive?.selectedTrack?.trackName, 'RaceDay')
+      : 'No active RaceDay';
   const sponsorImage = sponsor?.logo || sponsor?.image || '';
   const syncColor = statusDotColor || '#6F7D74';
   const syncLabel = !signedIn ? 'SIGN IN'
@@ -286,7 +286,7 @@ export default function FlootDashboardView({
               </View>
             )}
 
-            {desktop && (
+            {desktop && raceDayReady && (
               <Pressable style={({ pressed }) => [styles.trackStrip, pressed && styles.pressed]} onPress={() => setShowTrackPicker(true)}>
                 <View style={styles.trackIdentity}>
                   <Text style={styles.microLabel}>HOME TRACK</Text>

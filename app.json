@@ -2,9 +2,9 @@
   "expo": {
     "name": "imrc-setup-manager",
     "slug": "imrc-setup-manager",
-    "version": "26.12.4",
+    "version": "26.12.5",
     "android": {
-      "versionCode": 26124,
+      "versionCode": 26125,
       "package": "com.joshy788.imrcsetupmanager",
       "permissions": [
         "ACCESS_COARSE_LOCATION",
@@ -13,7 +13,7 @@
       "softwareKeyboardLayoutMode": "resize"
     },
     "ios": {
-      "buildNumber": "26124",
+      "buildNumber": "26125",
       "bundleIdentifier": "com.joshy788.imrcsetupmanager",
       "usesAppleSignIn": true,
       "infoPlist": {
@@ -123,7 +123,7 @@
     "updates": {
       "enabled": false
     },
-    "runtimeVersion": "26.12.4",
+    "runtimeVersion": "26.12.5",
     "web": {
       "bundler": "metro",
       "output": "server",

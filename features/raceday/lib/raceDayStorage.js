@@ -192,7 +192,10 @@ export async function saveTrackLiveRcUrl(trackId, liveRcUrl) {
 }
 
 export async function getActiveRaceDay() {
-  return getJson(RACE_DAY_KEYS.ACTIVE, null);
+  const active = await getJson(RACE_DAY_KEYS.ACTIVE, null);
+  const id = active?.id || active?.raceDayId;
+  if (id && await AsyncStorage.getItem(`@raceDayClosed_${id}`)) return null;
+  return active;
 }
 
 export async function setActiveRaceDay(raceDay) {
@@ -238,8 +241,9 @@ export async function addRaceDayVehicles(vehicleIds = []) {
   return setRaceDayVehicles(merged);
 }
 
-export async function saveRaceDayEvent({ eventUrl, siteUrl, eventTitle, eventDateLabel }) {
-  const active = (await getActiveRaceDay()) || {};
+export async function saveRaceDayEvent({ sessionId, eventUrl, siteUrl, eventTitle, eventDateLabel }) {
+  const active = await getActiveRaceDay();
+  if (!active || (sessionId && sessionId !== (active.id || active.raceDayId))) return null;
   const nextEventUrl = eventUrl || active.eventUrl || null;
   const title = eventTitle || active.eventTitle || active.eventName || active.selectedEventTitle || active.liveRcEventTitle || active.event?.title || active.selectedEvent?.title || null;
   const dateLabel = eventDateLabel || active.eventDateLabel || active.eventDate || active.selectedEventDateLabel || active.liveRcEventDateLabel || active.event?.dateLabel || active.selectedEvent?.dateLabel || null;
@@ -268,7 +272,7 @@ export async function endRaceDay(sessionId) {
   const activeId = idOf(active);
   const id = normalizeId(sessionId || activeId);
   const endingCurrent = !activeId || activeId === id;
-  const changes = [];
+  const changes = id ? [[`@raceDayClosed_${id}`, '1']] : [];
 
   if (id) {
     const sessions = JSON.parse((await AsyncStorage.getItem(sessionKey)) || '[]');
@@ -293,6 +297,7 @@ export async function endRaceDay(sessionId) {
   if (!changes.length) return;
   await AsyncStorage.multiSet(changes);
   await markRaceDayCloudDirty('raceday-ended', changes.map(([key]) => key));
+  void cloudSync.syncEndedRaceDay().catch(error => console.warn('[RaceDay] End sync failed', error));
 }
 
 export async function hydrateActiveRaceDay() {

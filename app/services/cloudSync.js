@@ -17,9 +17,9 @@
 // - Cloud payload format is compression-ready, but still writes JSON by default.
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Platform } from "react-native";
-import { db } from "./firebaseClient";
-import { Bytes, doc, getDoc, writeBatch, serverTimestamp } from "firebase/firestore";
+import { DeviceEventEmitter, Platform } from "react-native";
+import { auth, db } from "./firebaseClient";
+import { Bytes, doc, getDoc, runTransaction, serverTimestamp } from "firebase/firestore";
 import { GZIP_BACKUP_ENCODING, packCloudBackup, unpackCloudBackup } from "./cloudBackupCompression";
 import { normalizeLiveRcOrigin } from "../../src/utils/liveRcUrl";
 
@@ -65,6 +65,7 @@ const DYNAMIC_SYNC_PREFIXES = [
 ];
 
 const DYNAMIC_RACEDAY_PREFIXES = [
+  "@raceDayClosed_",
   "@raceDayRuns_",
   "@raceDayLineups_",
   "@raceDayNotes_",
@@ -793,26 +794,32 @@ function pickActiveRaceDayPointer(localPayload, cloudPayload) {
   if (!local) return cloud;
   if (!cloud) return local;
 
+  if (local.id !== cloud.id) {
+    const started = row => Number(row.startedAtMs || row.createdAtMs || Date.parse(row.startedAt || row.createdAt || "")) || 0;
+    const difference = started(local) - started(cloud);
+    if (difference) return difference > 0 ? local : cloud;
+  }
   const localTime = raceDayPointerTime(local);
   const cloudTime = raceDayPointerTime(cloud);
   if (cloudTime > localTime) return cloud;
   if (localTime > cloudTime) return local;
   if (local.id === cloud.id) return { ...cloud, ...local };
-  return local;
+  return local.id > cloud.id ? local : cloud;
 }
 
 function applyMergedActiveRaceDayState(payload, localPayload, cloudPayload) {
   const next = { ...(payload || {}) };
-  const active = pickActiveRaceDayPointer(localPayload, cloudPayload);
-  if (!active) return next;
-
   const sessions = safeJsonParse(next["@raceDaySessions_v1"] || "[]", []);
-  const explicitlyEnded = (Array.isArray(sessions) ? sessions : []).some((session) => {
-    const id = String(session?.id || session?.sessionId || session?.raceDayId || "").trim();
-    return id === active.id && String(session?.status || "").toLowerCase() === "ended";
-  });
-
-  if (explicitlyEnded) {
+  const closed = new Set((Array.isArray(sessions) ? sessions : [])
+    .filter(row => String(row?.status || "").toLowerCase() === "ended")
+    .map(row => String(row.id || row.sessionId || row.raceDayId)));
+  function openCandidate(source) {
+    const candidate = parseActiveRaceDayPointer(source);
+    return candidate && !closed.has(candidate.id) && next[`@raceDayClosed_${candidate.id}`] !== "1" ? source : {};
+  }
+  const active = pickActiveRaceDayPointer(openCandidate(localPayload), openCandidate(cloudPayload));
+  if (!active) {
+    if (!parseActiveRaceDayPointer(localPayload) && !parseActiveRaceDayPointer(cloudPayload)) return next;
     next["@activeRaceDay"] = "";
     next["@raceDayActive_v1"] = "";
     next["@raceDayStarted_v1"] = "";
@@ -859,7 +866,7 @@ function normalizeRaceDayPayload(payload) {
     // If a device has already stored the ended flag, active pointers must never be
     // resurrected by an older cloud payload. Starting a new RaceDay must clear this
     // flag locally before writing a new active pointer.
-    const endedFlagSet = isTruthyStoredFlag(next["@raceDayEnded_v1"]);
+    const endedFlagSet = isTruthyStoredFlag(next["@raceDayEnded_v1"]) || next[`@raceDayClosed_${activeId}`] === "1";
 
     const buckets = new Map();
     for (const s of list) {
@@ -1367,15 +1374,22 @@ async function readLocalPayload(extraPayload = null) {
   return payload;
 }
 
-async function writeLocalPayload(payload) {
+async function writeLocalPayload(payload, expectedActive) {
   const keys = await discoverLocalSyncKeys(payload);
   const ops = [];
   for (const k of keys) {
     if (!isSyncKey(k)) continue;
     const v = payload?.[k];
+    if (k.startsWith("@raceDayClosed_") && v !== "1") continue;
     ops.push([k, v == null ? "" : String(v)]);
   }
-  if (ops.length) await AsyncStorage.multiSet(ops);
+  const before = await AsyncStorage.getItem("@activeRaceDay");
+  const activeChanged = expectedActive !== undefined && (before || "") !== (expectedActive || "");
+  const sessionKeys = new Set(["@activeRaceDay", "@raceDayActive_v1", "@raceDayStarted_v1", "@raceDayReady_v1",
+    "@raceDayEnded_v1", "@raceDay_trackId", "@raceDay_vehicleIds", "@raceDaySessions_v1"]);
+  const writes = activeChanged ? ops.filter(([key]) => !sessionKeys.has(key)) : ops;
+  if (writes.length) await AsyncStorage.multiSet(writes);
+  if (!activeChanged && (before || "") !== (payload?.["@activeRaceDay"] || "")) DeviceEventEmitter.emit("raceDayCloudChanged");
 }
 
 async function computeLocalPayloadHash(extraPayload = null) {
@@ -1530,19 +1544,25 @@ function computeChangedKeys(before, after) {
   return changed;
 }
 
-async function commitBackupDoc({ ref, data }) {
-  // Full overwrite is intentional for V2. It purges old/graveyarded nested payload keys
-  // from users/{uid}/imrc/backup_main instead of leaving them behind via merge:true.
-  const batch = writeBatch(db);
-  batch.set(ref, data);
-  await batch.commit();
+function backupRevision(snap) {
+  if (!snap.exists()) return "missing";
+  const data = snap.data();
+  return JSON.stringify([data.updatedAt?.seconds, data.updatedAt?.nanoseconds, data.deviceId, data.clientUpdatedAt]);
 }
 
-async function writeCompatibleBackup(ref, payload, metadata) {
+async function writeCompatibleBackup(ref, payload, metadata, expectedRevision) {
   async function write(encoded) {
     const { payloadBytesRaw, payloadBytesStored, payloadEncoding, compressionReady, compressionEnabled } = encoded;
     const sync = { ...metadata.sync, payloadBytesRaw, payloadBytesStored, payloadEncoding, compressionReady, compressionEnabled };
-    await commitBackupDoc({ ref, data: { ...metadata, ...encoded, sync } });
+    await runTransaction(db, async transaction => {
+      const current = await transaction.get(ref);
+      if (backupRevision(current) !== expectedRevision) {
+        const error = new Error("Another device updated the backup during sync.");
+        error.retryBackupMerge = true;
+        throw error;
+      }
+      transaction.set(ref, { ...metadata, ...encoded, sync });
+    });
   }
   const encoded = encodePayloadForCloudDoc(payload);
   try {
@@ -1563,6 +1583,7 @@ async function _pushLocalToCloudInternal({
   cloudPayload = null,
   mergeWithCloud = false,
   readCloudBeforePush = true,
+  expectedRevision,
 }) {
   const deviceId = await getDeviceId();
   const ref = backupDocRef(uid);
@@ -1573,6 +1594,7 @@ async function _pushLocalToCloudInternal({
   if (readCloudBeforePush && !mergeWithCloud) {
     try {
       const snap = await getDoc(ref);
+      expectedRevision = backupRevision(snap);
       logRead(`pushLocalToCloud:prewrite:${reason || "sync"}`);
       if (snap.exists()) {
         const backup = decodePayloadFromCloudDoc(snap.data());
@@ -1596,8 +1618,8 @@ async function _pushLocalToCloudInternal({
 
   const metaBefore = await getMeta();
   let localPayload = await readLocalPayload(incomingCloudPayload);
+  const expectedActive = localPayload["@activeRaceDay"] || "";
   localPayload = await prepareLocalPayloadForSync(localPayload, deviceId, metaBefore);
-  await writeLocalPayload(localPayload);
 
   const mergedPayload = await buildMergedPayload({
     localPayload,
@@ -1605,8 +1627,6 @@ async function _pushLocalToCloudInternal({
   });
 
   const changedKeys = computeChangedKeys(localPayload, mergedPayload);
-  await writeLocalPayload(mergedPayload);
-
   const localHash = await computeLocalPayloadHash(mergedPayload);
   const cloudHash = mergeWithCloud ? hashString(JSON.stringify(incomingCloudPayload || {})) : "not-read";
   const mergedHash = hashString(JSON.stringify(mergedPayload || {}));
@@ -1643,7 +1663,8 @@ async function _pushLocalToCloudInternal({
     deviceId,
     updatedAt: serverTimestamp(),
     sync: syncInfo,
-  });
+  }, expectedRevision);
+  await writeLocalPayload(mergedPayload, expectedActive);
   logWrite(`pushLocalToCloud:${reason || "sync"}`);
 
   const indexes = extractIdsAndFingerprints(mergedPayload);
@@ -1740,6 +1761,10 @@ async function pushLocalToCloud(args = {}) {
 
   cloudPushStartedAt = now;
   cloudPushInFlight = _pushLocalToCloudInternal(args)
+    .catch(error => {
+      if (!error?.retryBackupMerge) throw error;
+      return _pushLocalToCloudInternal({ ...args, readCloudBeforePush: true, mergeWithCloud: false, cloudPayload: null });
+    })
     .then(async (result) => {
       if (result?.didSync) {
         const okMeta = await getMeta();
@@ -1789,7 +1814,7 @@ async function pullCloudToLocal({ uid, cloudSnap = null }) {
   const mergedPayload = await buildMergedPayload({ localPayload, cloudPayload: cloudPayloadRaw });
   const changedKeys = computeChangedKeys(localPayload, mergedPayload);
 
-  await writeLocalPayload(mergedPayload);
+  await writeLocalPayload(mergedPayload, localPayload["@activeRaceDay"] || "");
 
   const localHash = await computeLocalPayloadHash(mergedPayload);
   const cloudHash = hashString(JSON.stringify(cloudPayloadRaw || {}));
@@ -2046,6 +2071,7 @@ async function runV2ConversionAndPurgeInternal({ uid, appVersion = "" } = {}) {
     reason: "v2-conversion-purge",
     cloudPayload,
     mergeWithCloud: snap.exists(),
+    expectedRevision: backupRevision(snap),
     readCloudBeforePush: false,
   });
 }
@@ -2159,6 +2185,7 @@ async function autoCloudSyncOnSignInInternal({ uid, appVersion = "" }) {
         reason: "signin-v2-cloud-purge-after-pull",
         cloudPayload,
         mergeWithCloud: true,
+        expectedRevision: backupRevision(snap),
         readCloudBeforePush: false,
       });
     }
@@ -2178,6 +2205,7 @@ async function autoCloudSyncOnSignInInternal({ uid, appVersion = "" }) {
         uid,
         appVersion,
         reason: "initial",
+        expectedRevision: backupRevision(snap),
         readCloudBeforePush: false,
       });
     }
@@ -2197,10 +2225,14 @@ async function autoCloudSyncOnSignInInternal({ uid, appVersion = "" }) {
       reason: localDirty ? "signin-local-changed" : "v2-cloud-purge",
       cloudPayload,
       mergeWithCloud: true,
+      expectedRevision: backupRevision(snap),
       readCloudBeforePush: false,
     });
   }
 
+  if (cloudExists && Number(cloudData.clientUpdatedAt || 0) !== Number(meta.lastCloudClientUpdatedAt || 0)) {
+    return pullCloudToLocal({ uid, cloudSnap: snap });
+  }
   return { didSync: false, direction: null, reason: "signin-no-change" };
 }
 
@@ -2219,7 +2251,16 @@ async function maybeAutoSyncTickInternal({ uid, appVersion = "", reason = "tick"
   const lastPushedHash = String(meta?.lastPushedHash || "");
   const localDirty = !!dirtyState?.dirty || !lastPushedHash || lastPushedHash !== localHash;
 
-  if (!localDirty) return { didSync: false, direction: null, reason: "no-change" };
+  if (!localDirty) {
+    if (reason === "foreground" || reason === "interval") {
+      const snap = await getDoc(backupDocRef(uid));
+      logRead("check-remote-updates");
+      if (snap.exists() && Number(snap.data().clientUpdatedAt || 0) !== Number(meta.lastCloudClientUpdatedAt || 0)) {
+        return pullCloudToLocal({ uid, cloudSnap: snap });
+      }
+    }
+    return { didSync: false, direction: null, reason: "no-change" };
+  }
 
   const now = Date.now();
   const lastAutoPushAt = Number(meta?.lastAutoPushAt || 0) || 0;
@@ -2268,6 +2309,13 @@ export async function scheduleCloudSync({
   }, Math.max(1000, Number(delayMs || AUTO_SYNC_DEBOUNCE_MS)));
 
   return { didSync: false, direction: null, reason: "scheduled", delayMs };
+}
+
+export async function syncEndedRaceDay() {
+  const uid = auth.currentUser?.uid;
+  if (!uid) return;
+  while (syncInFlight) await syncInFlight;
+  if (auth.currentUser?.uid === uid) return runManualCloudSync({ uid });
 }
 
 export async function cancelScheduledCloudSync() {
@@ -2323,6 +2371,7 @@ async function runManualCloudSyncInternal({ uid, appVersion = "" }) {
         reason: "manual-v2-cloud-purge-after-pull",
         cloudPayload,
         mergeWithCloud: true,
+        expectedRevision: backupRevision(snap),
         readCloudBeforePush: false,
         bypassWriteSpacing: true,
       });
@@ -2342,6 +2391,7 @@ async function runManualCloudSyncInternal({ uid, appVersion = "" }) {
     reason: cloudNeedsPurge ? "manual-v2-cloud-purge" : "manual-reconcile",
     cloudPayload,
     mergeWithCloud: cloudExists,
+    expectedRevision: backupRevision(snap),
     readCloudBeforePush: false,
     bypassWriteSpacing: true,
   });

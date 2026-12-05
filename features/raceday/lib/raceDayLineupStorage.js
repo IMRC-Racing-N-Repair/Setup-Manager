@@ -1,3 +1,4 @@
+import { normalizeLiveRcEventUrl } from './liverc/liveRcUrls';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { pickPreferredLineup } from './raceDayLineupPriority';
 
@@ -33,7 +34,10 @@ export async function getRaceDayLineups(raceDayOrId) {
   const key = getLineupKey(raceDayOrId);
   if (!key) return [];
   const lineups = await getJson(key, []);
-  return Array.isArray(lineups) ? lineups : [];
+  if (!Array.isArray(lineups)) return [];
+  if (typeof raceDayOrId !== 'object') return lineups;
+  const selected = normalizeLiveRcEventUrl(raceDayOrId.eventUrl);
+  return selected ? lineups.filter(row => normalizeLiveRcEventUrl(row.eventUrl) === selected) : [];
 }
 
 export async function saveRaceDayLineups(raceDayOrId, lineups = []) {

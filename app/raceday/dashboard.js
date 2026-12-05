@@ -1,3 +1,5 @@
+import RaceDayEntryModals from '../../src/dashboard/modals/RaceDayEntryModals';
+import { useRaceDayHome } from '../../src/dashboard/logic/useRaceDayHome';
 import { DeviceEventEmitter } from 'react-native';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, ScrollView, Text, TouchableOpacity, View } from 'react-native';
@@ -71,6 +73,7 @@ function getEventIdLabel(eventUrl = '') {
 
 export default function RaceDayDashboardScreen() {
   const router = useRouter();
+  const raceDayEntry = useRaceDayHome({ router });
   const loadGeneration = useRef(0);
   const [loading, setLoading] = useState(true);
   const [active, setActive] = useState(null);
@@ -642,11 +645,13 @@ export default function RaceDayDashboardScreen() {
       <View style={raceDayStyles.screen}>
         <View style={raceDayStyles.container}>
           <RaceDayHeader title="RaceDay" subtitle="No active session" onLeftPress={() => router.replace('/')} leftLabel="Home" />
-          <View style={raceDayStyles.empty}>
-            <Text style={raceDayStyles.emptyText}>No active Race Day was found. Start Race Day from the Dashboard.</Text>
+          <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+            <TouchableOpacity accessibilityRole="button" style={raceDayStyles.primaryButton} onPress={raceDayEntry.handleRaceDayPress}>
+              <Text style={raceDayStyles.primaryButtonText}>Start Raceday</Text>
+            </TouchableOpacity>
           </View>
         </View>
-        <RaceDayBottomActions primaryLabel="Select Track" onPrimaryPress={() => router.replace('/raceday/select-track')} />
+        <RaceDayEntryModals raceDay={raceDayEntry} router={router} onEnd={raceDayEntry.endRaceDaySessionById} />
       </View>
     );
   }

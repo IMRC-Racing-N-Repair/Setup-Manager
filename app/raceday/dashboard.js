@@ -1,3 +1,5 @@
+import RaceDayEntryModals from '../../src/dashboard/modals/RaceDayEntryModals';
+import { useRaceDayHome } from '../../src/dashboard/logic/useRaceDayHome';
 import { DeviceEventEmitter } from 'react-native';
 import { imrcTrackUrl } from '../../src/utils/liveRcUrl';
 import { getTimedLaps } from '../../features/raceday/components/RaceDayLapChart';
@@ -85,6 +87,7 @@ function getEventIdLabel(eventUrl = '') {
 export default function RaceDayDashboardScreen() {
   const tour = useGuidedTour();
   const router = useRouter();
+  const raceDayEntry = useRaceDayHome({ router });
   const loadGeneration = useRef(0);
   const insets = useSafeAreaInsets();
   const { width, height } = useViewport();
@@ -746,11 +749,13 @@ export default function RaceDayDashboardScreen() {
       <View style={raceDayStyles.screen}>
         <View style={[raceDayStyles.container, isTabletLandscape && raceDayStyles.containerTabletLandscape, isDesktopWeb && desktopStyles.container, { paddingTop: insets.top }]}>
           <RaceDayHeader title="RaceDay" subtitle="No active session" onLeftPress={handleBack} leftLabel="‹ BACK" topOffset={false} />
-          <View style={raceDayStyles.empty}>
-            <Text style={raceDayStyles.emptyText}>No active Race Day was found. Start Race Day from the Dashboard.</Text>
+          <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+            <TouchableOpacity accessibilityRole="button" style={raceDayStyles.primaryButton} onPress={raceDayEntry.handleRaceDayPress}>
+              <Text style={raceDayStyles.primaryButtonText}>Start Raceday</Text>
+            </TouchableOpacity>
           </View>
         </View>
-        <RaceDayBottomActions docked desktop={isDesktopWeb} tabletLandscape={isTabletLandscape} primaryLabel="Select Track" onPrimaryPress={() => router.replace('/raceday/select-track')} />
+        <RaceDayEntryModals raceDay={raceDayEntry} router={router} onEnd={raceDayEntry.endRaceDaySessionById} />
         <NewLookBottomNav active="raceday" router={router} bottomOffset={insets.bottom} inFlow={mobileWeb} />
       </View>
     );

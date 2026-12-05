@@ -1,3 +1,4 @@
+import { endRaceDay } from '../../../features/raceday/lib/raceDayStorage';
 // src/dashboard/logic/useRaceDayHome.js
 import { useCallback, useMemo, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -124,7 +125,7 @@ export function useRaceDayHome({ router, authUser, version, onRefresh } = {}) {
     const st = await getRaceDayActiveState();
     const activeId = String(st?.obj?.id || st?.obj?.raceDayId || st?.obj?.sessionId || '').trim();
     const anyActiveSession = sessions.some((s) => String(s?.status || '').toLowerCase() === 'active');
-    const endedInSessions = !!activeId && sessions.some((s) => String(s?.id || '').trim() === activeId && String(s?.status || '').toLowerCase() === 'ended');
+    const endedInSessions = !!activeId && (!!(await AsyncStorage.getItem(`@raceDayClosed_${activeId}`)) || sessions.some((s) => String(s?.id || '').trim() === activeId && String(s?.status || '').toLowerCase() === 'ended'));
     const endedAndPointerCleared = !activeId && !!st?.ended;
     const canContinue =
       !!st.active &&
@@ -298,7 +299,7 @@ export function useRaceDayHome({ router, authUser, version, onRefresh } = {}) {
   const setActivePointerFromSession = useCallback(async (session) => {
     const s = session && typeof session === 'object' ? session : {};
     const id = String(s.id || s.sessionId || s.raceDayId || '').trim();
-    if (!id) return false;
+    if (!id || s.status === 'ended' || await AsyncStorage.getItem(`@raceDayClosed_${id}`)) return false;
     const now = Date.now();
     const trackId = String(s.trackId || s?.track?.id || s?.track?.trackId || '').trim();
     const vehicleIds = Array.isArray(s.vehicleIds) ? s.vehicleIds.map((x) => String(x || '')).filter(Boolean) : [];
@@ -318,26 +319,11 @@ export function useRaceDayHome({ router, authUser, version, onRefresh } = {}) {
   const endRaceDaySessionById = useCallback(async (sessionId) => {
     const id = String(sessionId || '').trim();
     if (!id) return;
-    const now = Date.now();
-    const sessions = await readRaceDaySessions();
-    const next = sessions.map((s) => {
-      const sid = String(s?.id || s?.sessionId || s?.raceDayId || '').trim();
-      if (sid !== id) return s;
-      return { ...s, id, status: 'ended', endedAtMs: Number(s?.endedAtMs || 0) || now, updatedAtMs: now };
-    });
-    await writeRaceDaySessions(next);
-    const st = await getRaceDayActiveState();
-    const pid = String(st?.obj?.id || st?.obj?.sessionId || st?.obj?.raceDayId || '').trim();
-    if (pid === id) {
-      await AsyncStorage.removeItem(STORAGE_KEYS.raceDayActiveCanon);
-      await AsyncStorage.removeItem(STORAGE_KEYS.raceDayActiveLegacy);
-      await AsyncStorage.setItem(STORAGE_KEYS.raceDayReady, '');
-      await AsyncStorage.setItem(STORAGE_KEYS.raceDayStarted, '');
-    }
-    await AsyncStorage.setItem(STORAGE_KEYS.raceDayEnded, '1');
-    setRaceDayReady(false);
+    await endRaceDay(id);
+    const state = await getRaceDayActiveState();
+    setRaceDayReady(state.active);
     await onRefresh?.();
-  }, [getRaceDayActiveState, onRefresh, readRaceDaySessions, writeRaceDaySessions]);
+  }, [getRaceDayActiveState, onRefresh]);
 
   return {
     raceDayReady,

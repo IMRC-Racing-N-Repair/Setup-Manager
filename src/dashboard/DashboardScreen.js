@@ -399,8 +399,7 @@ export default function DashboardScreen({
       clearTimeout(activeDismissTimerRef.current);
       activeDismissTimerRef.current = null;
     }
-    await raceDay.setActivePointerFromSession(session);
-    router.replace('/raceday/dashboard');
+    if (await raceDay.setActivePointerFromSession(session)) router.replace('/raceday/dashboard');
   }, [raceDay.setActivePointerFromSession, router]);
 
   const queueActiveSession = useCallback((session) => {

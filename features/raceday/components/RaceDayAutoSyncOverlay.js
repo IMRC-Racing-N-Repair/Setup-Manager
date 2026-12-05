@@ -113,7 +113,7 @@ function ProgressRow({ item }) {
   );
 }
 
-export default function RaceDayAutoSyncOverlay({ visible, progress = [], onCancel }) {
+export default function RaceDayAutoSyncOverlay({ visible, progress = [], onCancel, onEnd }) {
   const activeItem = useMemo(
     () => [...progress].reverse().find((item) => isWorking(item) || item.status === 'needs-selection' || item.status === 'needs-driver-name'),
     [progress],
@@ -152,6 +152,9 @@ export default function RaceDayAutoSyncOverlay({ visible, progress = [], onCance
         </View>
         <Text style={raceDayStyles.autoSyncTitle}>Refreshing RaceDay</Text>
         <Text style={raceDayStyles.autoSyncSub}>{currentLabel}</Text>
+        <Pressable accessibilityRole="button" onPress={onEnd} style={{ padding: 10 }}>
+          <Text style={{ color: raceDayColors.danger, fontWeight: '700' }}>End RaceDay</Text>
+        </Pressable>
         <ScrollView
           style={styles.progressList}
           contentContainerStyle={styles.progressListContent}

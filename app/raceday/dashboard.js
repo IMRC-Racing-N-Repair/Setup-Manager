@@ -1,3 +1,4 @@
+import { DeviceEventEmitter } from 'react-native';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -70,6 +71,7 @@ function getEventIdLabel(eventUrl = '') {
 
 export default function RaceDayDashboardScreen() {
   const router = useRouter();
+  const loadGeneration = useRef(0);
   const [loading, setLoading] = useState(true);
   const [active, setActive] = useState(null);
   const [track, setTrack] = useState(null);
@@ -154,6 +156,7 @@ export default function RaceDayDashboardScreen() {
   ), [lineups]);
 
   const load = useCallback(async ({ showLoading = true } = {}) => {
+    const generation = ++loadGeneration.current;
     if (showLoading) setLoading(true);
     const [{ active: raceDayRaw, track: nextTrack, vehicles: nextVehicles }, nextFields] = await Promise.all([
       hydrateActiveRaceDay(),
@@ -173,6 +176,7 @@ export default function RaceDayDashboardScreen() {
         );
         if (foundEvent?.title || foundEvent?.dateLabel) {
           raceDay = await saveRaceDayEvent({
+            sessionId: raceDay.id || raceDay.raceDayId,
             eventUrl: raceDay.eventUrl,
             siteUrl: raceDay.siteUrl || getTrackLiveRcUrl(nextTrack || {}),
             eventTitle: foundEvent.title || getStoredEventTitle(raceDay),
@@ -185,6 +189,7 @@ export default function RaceDayDashboardScreen() {
       }
     }
 
+    if (generation !== loadGeneration.current) return null;
     setActive(raceDay);
     setTrack(nextTrack);
     setVehicles(nextVehicles);
@@ -193,10 +198,11 @@ export default function RaceDayDashboardScreen() {
     if (raceDayId) {
       const storedPracticeDay = await getRaceDaySelectedPracticeDay(raceDayId);
       const [nextRuns, nextPracticeSummaries, nextLineups] = await Promise.all([
-        getRaceDayRuns(raceDayId),
+        getRaceDayRuns(raceDayId, raceDay.eventUrl || null),
         storedPracticeDay ? getPracticeSummariesForVehiclesByDay(raceDayId, nextVehicles, storedPracticeDay) : Promise.resolve({}),
-        getRaceDayLineups(raceDayId),
+        getRaceDayLineups(raceDay),
       ]);
+      if (generation !== loadGeneration.current) return null;
       setRuns(nextRuns);
       setLineups(nextLineups);
       setSelectedPracticeDay(storedPracticeDay);
@@ -280,7 +286,20 @@ export default function RaceDayDashboardScreen() {
     }
 
     loadAndResync();
+    const subscription = DeviceEventEmitter.addListener('raceDayCloudChanged', async () => {
+      const { active: current } = await hydrateActiveRaceDay();
+      if (cancelled) return;
+      if (!current) {
+        ++loadGeneration.current;
+        cancelled = true;
+        setAutoSyncing(false);
+        router.replace('/');
+      } else {
+        await load({ showLoading: false });
+      }
+    });
     return () => {
+      subscription.remove();
       cancelled = true;
       setAutoSyncing(false);
     };
@@ -440,7 +459,7 @@ export default function RaceDayDashboardScreen() {
         text: 'End Race Day',
         style: 'destructive',
         onPress: async () => {
-          await endRaceDay();
+          await endRaceDay(active?.id || active?.raceDayId);
           router.replace('/');
         },
       },
@@ -494,11 +513,17 @@ export default function RaceDayDashboardScreen() {
 
       if (saveEvent) {
         raceDayForSync = await saveRaceDayEvent({
+          sessionId: active?.id || active?.raceDayId,
           eventUrl: nextEventUrl,
           siteUrl: nextSiteUrl,
           eventTitle: raceDayForSync.eventTitle,
           eventDateLabel: raceDayForSync.eventDateLabel,
         });
+        if (!raceDayForSync) return;
+        if (nextEventUrl !== active?.eventUrl) {
+          setRuns([]);
+          setLineups([]);
+        }
         setActive(raceDayForSync);
       }
 
@@ -807,6 +832,7 @@ export default function RaceDayDashboardScreen() {
       <RaceDayAutoSyncOverlay
         visible={autoSyncing}
         progress={autoSyncProgress}
+        onEnd={confirmEndRaceDay}
       />
 
       <RaceDayVehicleLinkPopup

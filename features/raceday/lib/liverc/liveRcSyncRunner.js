@@ -532,7 +532,7 @@ export async function syncLiveRcRaceDay({ raceDay, track, vehicles = [], eventUr
           entryMatches,
         });
         throwIfCancelled(shouldCancel);
-        await mergeRaceDayLineups(raceDay.id, lineups);
+        await mergeRaceDayLineups({ ...raceDay, eventUrl: normalizedEventUrl }, lineups.map(row => ({ ...row, eventUrl: normalizedEventUrl })));
         emitProgress(onProgress, {
           key: 'race-lineups',
           vehicleName: 'Race lineups',

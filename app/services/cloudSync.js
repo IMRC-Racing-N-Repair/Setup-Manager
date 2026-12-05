@@ -101,7 +101,7 @@ const MAX_SETUPS_PER_VEHICLE_TRACK = 10;
 // -----------------------------------------------------------------------------
 // Cloud backup encoding
 // -----------------------------------------------------------------------------
-const COMPRESS_BACKUP_AT_BYTES = 900 * 1024;
+const FIRESTORE_DOCUMENT_LIMIT = 1024 * 1024;
 const CLOUD_PAYLOAD_ENCODING_JSON = "json-v1";
 
 const CLOUD_SCHEMA_VERSION = "2.0.0";
@@ -239,11 +239,15 @@ function utf8ByteLength(text) {
   return bytes;
 }
 
-function encodePayloadForCloudDoc(payload, keepCompressed) {
+function encodePayloadForCloudDoc(payload, forceGzip = false) {
   const json = JSON.stringify(payload);
   const rawBytes = utf8ByteLength(json);
+  // JSON escaping can inflate the estimate. Count actual string values before
+  // ruling out the legacy Firestore map, even for an already-compressed backup.
+  const definitelyTooLarge = rawBytes >= FIRESTORE_DOCUMENT_LIMIT &&
+    Object.values(payload).reduce((total, value) => total + (typeof value === "string" ? utf8ByteLength(value) : 0), 0) >= FIRESTORE_DOCUMENT_LIMIT;
 
-  if (keepCompressed || rawBytes >= COMPRESS_BACKUP_AT_BYTES) {
+  if (forceGzip || definitelyTooLarge) {
     const packed = packCloudBackup(json);
     return {
       payload: null,
@@ -271,6 +275,10 @@ function encodePayloadForCloudDoc(payload, keepCompressed) {
 
 function decodePayloadFromCloudDoc(data) {
   const docData = data && typeof data === "object" ? data : {};
+  const schema = String(docData.schemaVersion ?? "").trim();
+  if (schema && schema !== CLOUD_SCHEMA_VERSION && !/^1(?:\.\d+){0,2}$/.test(schema)) {
+    throw new Error(`Cloud backup schema ${schema} is unsupported by this app. Update the app before syncing.`);
+  }
   const encoding = String(docData.payloadEncoding || "").trim();
 
   if (encoding === GZIP_BACKUP_ENCODING) {
@@ -1530,6 +1538,24 @@ async function commitBackupDoc({ ref, data }) {
   await batch.commit();
 }
 
+async function writeCompatibleBackup(ref, payload, metadata) {
+  async function write(encoded) {
+    const { payloadBytesRaw, payloadBytesStored, payloadEncoding, compressionReady, compressionEnabled } = encoded;
+    const sync = { ...metadata.sync, payloadBytesRaw, payloadBytesStored, payloadEncoding, compressionReady, compressionEnabled };
+    await commitBackupDoc({ ref, data: { ...metadata, ...encoded, sync } });
+  }
+  const encoded = encodePayloadForCloudDoc(payload);
+  try {
+    await write(encoded);
+  } catch (error) {
+    // Field names, document metadata and UTF-8 overhead can put a borderline
+    // backup over the limit. Retry only a definitive document-size rejection.
+    const sizeRejected = /exceeds the maximum allowed size|document.*(?:too large|larger than|exceeds.*(?:size|bytes))|longer than 1048487 bytes/i.test(String(error?.message || ""));
+    if (encoded.compressionEnabled || !sizeRejected) throw error;
+    await write(encodePayloadForCloudDoc(payload, true));
+  }
+}
+
 async function _pushLocalToCloudInternal({
   uid,
   appVersion = "",
@@ -1537,7 +1563,6 @@ async function _pushLocalToCloudInternal({
   cloudPayload = null,
   mergeWithCloud = false,
   readCloudBeforePush = true,
-  keepCompressed = false,
 }) {
   const deviceId = await getDeviceId();
   const ref = backupDocRef(uid);
@@ -1552,7 +1577,6 @@ async function _pushLocalToCloudInternal({
       if (snap.exists()) {
         const backup = decodePayloadFromCloudDoc(snap.data());
         incomingCloudPayload = backup.payload;
-        keepCompressed = backup.compressed;
         mergeWithCloud = true;
       }
     } catch (e) {
@@ -1590,8 +1614,6 @@ async function _pushLocalToCloudInternal({
   const { counts, payloadBytes } = payloadStats(mergedPayload);
   const dirtyState = await getDirtyState();
 
-  const cloudPayloadDoc = encodePayloadForCloudDoc(mergedPayload, keepCompressed);
-
   const syncInfo = {
     lastDirection: "push",
     lastSyncAtMs: Date.now(),
@@ -1607,29 +1629,20 @@ async function _pushLocalToCloudInternal({
     mergedHash,
     cloudClientUpdatedAt: clientUpdatedAt,
     payloadBytes,
-    payloadBytesRaw: cloudPayloadDoc.payloadBytesRaw,
-    payloadBytesStored: cloudPayloadDoc.payloadBytesStored,
-    payloadEncoding: cloudPayloadDoc.payloadEncoding,
-    compressionReady: cloudPayloadDoc.compressionReady,
-    compressionEnabled: cloudPayloadDoc.compressionEnabled,
     counts,
     changedKeys,
     schemaVersion: CLOUD_SCHEMA_VERSION,
     lastError: "",
   };
 
-  await commitBackupDoc({
-    ref,
-    data: {
-      ...cloudPayloadDoc,
-      schemaVersion: CLOUD_SCHEMA_VERSION,
-      clientUpdatedAt,
-      appVersion: String(appVersion || ""),
-      reason: String(reason || ""),
-      deviceId,
-      updatedAt: serverTimestamp(),
-      sync: syncInfo,
-    },
+  await writeCompatibleBackup(ref, mergedPayload, {
+    schemaVersion: CLOUD_SCHEMA_VERSION,
+    clientUpdatedAt,
+    appVersion: String(appVersion || ""),
+    reason: String(reason || ""),
+    deviceId,
+    updatedAt: serverTimestamp(),
+    sync: syncInfo,
   });
   logWrite(`pushLocalToCloud:${reason || "sync"}`);
 
@@ -2032,7 +2045,6 @@ async function runV2ConversionAndPurgeInternal({ uid, appVersion = "" } = {}) {
     appVersion,
     reason: "v2-conversion-purge",
     cloudPayload,
-    keepCompressed: backup.compressed,
     mergeWithCloud: snap.exists(),
     readCloudBeforePush: false,
   });
@@ -2146,7 +2158,6 @@ async function autoCloudSyncOnSignInInternal({ uid, appVersion = "" }) {
         appVersion,
         reason: "signin-v2-cloud-purge-after-pull",
         cloudPayload,
-        keepCompressed: backup.compressed,
         mergeWithCloud: true,
         readCloudBeforePush: false,
       });
@@ -2185,7 +2196,6 @@ async function autoCloudSyncOnSignInInternal({ uid, appVersion = "" }) {
       appVersion,
       reason: localDirty ? "signin-local-changed" : "v2-cloud-purge",
       cloudPayload,
-      keepCompressed: backup.compressed,
       mergeWithCloud: true,
       readCloudBeforePush: false,
     });
@@ -2312,7 +2322,6 @@ async function runManualCloudSyncInternal({ uid, appVersion = "" }) {
         appVersion,
         reason: "manual-v2-cloud-purge-after-pull",
         cloudPayload,
-        keepCompressed: backup.compressed,
         mergeWithCloud: true,
         readCloudBeforePush: false,
         bypassWriteSpacing: true,
@@ -2332,7 +2341,6 @@ async function runManualCloudSyncInternal({ uid, appVersion = "" }) {
     appVersion,
     reason: cloudNeedsPurge ? "manual-v2-cloud-purge" : "manual-reconcile",
     cloudPayload,
-    keepCompressed: backup.compressed,
     mergeWithCloud: cloudExists,
     readCloudBeforePush: false,
     bypassWriteSpacing: true,

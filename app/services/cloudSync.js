@@ -582,7 +582,7 @@ function getTombstoneForItem({ lookup, type, key, id }) {
   return null;
 }
 
-function mergeArrayById(localArr, cloudArr) {
+function mergeArrayById(localArr, cloudArr, storageKey) {
   const local = Array.isArray(localArr) ? localArr : [];
   const cloud = Array.isArray(cloudArr) ? cloudArr : [];
   const byKey = new Map();
@@ -603,6 +603,16 @@ function mergeArrayById(localArr, cloudArr) {
       continue;
     }
 
+    // A stale active row can acquire a fresh timestamp during legacy migration.
+    // Closing this session is final. A new RaceDay receives a new session ID.
+    if (storageKey === "@raceDaySessions_v1") {
+      const localEnded = String(item.status || "").toLowerCase() === "ended";
+      const cloudEnded = String(existing.status || "").toLowerCase() === "ended";
+      if (localEnded !== cloudEnded) {
+        byKey.set(key, localEnded ? item : existing);
+        continue;
+      }
+    }
     const cloudUpdated = getItemUpdatedAt(existing);
     const localUpdated = getItemUpdatedAt(item);
 
@@ -645,7 +655,8 @@ function mergePayloadValue(localStr, cloudStr, key) {
     return JSON.stringify(
       mergeArrayById(
         Array.isArray(localParsed) ? localParsed : [],
-        Array.isArray(cloudParsed) ? cloudParsed : []
+        Array.isArray(cloudParsed) ? cloudParsed : [],
+        key
       )
     );
   }

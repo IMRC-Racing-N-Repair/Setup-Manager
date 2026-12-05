@@ -3,6 +3,7 @@ import { useCallback, useMemo, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { STORAGE_KEYS, RACE_DAY_CAR_KEYS, RACE_DAY_TRACK_KEYS } from './storageKeys';
 import { safeParse } from './formatters';
+import { endRaceDay } from '../../../features/raceday/lib/raceDayStorage';
 import { resetRecentChangesForNewDay } from '../../../app/services/cloudSync';
 
 function parseRaceDayActive(raw) {
@@ -110,14 +111,6 @@ export function useRaceDayHome({ router, authUser, version, onRefresh } = {}) {
     const arr = safeParse(raw, []);
     return Array.isArray(arr) ? arr : [];
   }, []);
-
-  const writeRaceDaySessions = useCallback(async (nextSessions) => {
-    const incoming = Array.isArray(nextSessions) ? nextSessions : [];
-    const existing = await readRaceDaySessions();
-    const kept = pruneSessionsPerTrack([...incoming, ...existing]);
-    await AsyncStorage.setItem(STORAGE_KEYS.raceDaySessions, JSON.stringify(kept));
-    return kept;
-  }, [readRaceDaySessions]);
 
   const getRaceDayUiState = useCallback(async () => {
     const sessions = await readRaceDaySessions();
@@ -318,26 +311,11 @@ export function useRaceDayHome({ router, authUser, version, onRefresh } = {}) {
   const endRaceDaySessionById = useCallback(async (sessionId) => {
     const id = String(sessionId || '').trim();
     if (!id) return;
-    const now = Date.now();
-    const sessions = await readRaceDaySessions();
-    const next = sessions.map((s) => {
-      const sid = String(s?.id || s?.sessionId || s?.raceDayId || '').trim();
-      if (sid !== id) return s;
-      return { ...s, id, status: 'ended', endedAtMs: Number(s?.endedAtMs || 0) || now, updatedAtMs: now };
-    });
-    await writeRaceDaySessions(next);
-    const st = await getRaceDayActiveState();
-    const pid = String(st?.obj?.id || st?.obj?.sessionId || st?.obj?.raceDayId || '').trim();
-    if (pid === id) {
-      await AsyncStorage.removeItem(STORAGE_KEYS.raceDayActiveCanon);
-      await AsyncStorage.removeItem(STORAGE_KEYS.raceDayActiveLegacy);
-      await AsyncStorage.setItem(STORAGE_KEYS.raceDayReady, '');
-      await AsyncStorage.setItem(STORAGE_KEYS.raceDayStarted, '');
-    }
-    await AsyncStorage.setItem(STORAGE_KEYS.raceDayEnded, '1');
-    setRaceDayReady(false);
+    await endRaceDay(id);
+    const state = await getRaceDayActiveState();
+    setRaceDayReady(state.active);
     await onRefresh?.();
-  }, [getRaceDayActiveState, onRefresh, readRaceDaySessions, writeRaceDaySessions]);
+  }, [getRaceDayActiveState, onRefresh]);
 
   return {
     raceDayReady,
